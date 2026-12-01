@@ -396,6 +396,26 @@ describe('maxAsyncDepth', function () {
     };
   }
 
+  // Mocha fails the run on unhandled rejections; take them over while a test checks for them.
+  function captureUnhandled() {
+    var unhandled = [];
+    function onUnhandled(reason) {
+      unhandled.push(reason);
+    }
+    var mochaListeners = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    process.on('unhandledRejection', onUnhandled);
+    return {
+      unhandled: unhandled,
+      restore: function () {
+        process.removeListener('unhandledRejection', onUnhandled);
+        mochaListeners.forEach(function (listener) {
+          process.on('unhandledRejection', listener);
+        });
+      },
+    };
+  }
+
   function chain(depth) {
     var node = null;
     for (var i = 0; i < depth; i++) {
@@ -486,6 +506,7 @@ describe('maxAsyncDepth', function () {
           assert.equal(err.code, 'ASYNC_HELPER_DEPTH_EXCEEDED');
           assert.equal(err.maxAsyncDepth, 3);
           assert.equal(err.depth, 4);
+          assert.ok(err.message.indexOf('more than 3 levels deep') >= 0, err.message);
           done();
         });
       });
@@ -527,30 +548,46 @@ describe('maxAsyncDepth', function () {
 
       it('does not leave a rejection unhandled when the cap closes the cache', function (done) {
         var t = setup(kind, { maxAsyncDepth: 1 });
-        var unhandled = [];
-        function onUnhandled(reason) {
-          unhandled.push(reason);
-        }
-        // Mocha fails the run on unhandled rejections; take them over for this test.
-        var mochaListeners = process.listeners('unhandledRejection');
-        process.removeAllListeners('unhandledRejection');
-        process.on('unhandledRejection', onUnhandled);
-        function restore() {
-          process.removeListener('unhandledRejection', onUnhandled);
-          mochaListeners.forEach(function (listener) {
-            process.on('unhandledRejection', listener);
-          });
-        }
+        var capture = captureUnhandled();
         t.hb.registerAsyncHelper('boom', function () {
           throw new Error('inner failure');
         });
         t.render('boom.hbs', {}, function (err) {
           setTimeout(function () {
-            restore();
+            capture.restore();
             try {
               assert.ok(err);
               assert.equal(err.code, 'ASYNC_HELPER_DEPTH_EXCEEDED');
-              assert.deepEqual(unhandled, []);
+              assert.ok(err.message.indexOf('more than 1 level deep') >= 0, err.message);
+              assert.deepEqual(capture.unhandled, []);
+            } catch (e) {
+              return done(e);
+            }
+            done();
+          }, 20);
+        });
+      });
+
+      // The inner helper throws while `slow` keeps the pass waiting across timer ticks,
+      // before the next done() attaches a handler to the inner promise.
+      it('reports a helper failure without an unhandled rejection while others are pending', function (done) {
+        var t = setup(kind);
+        var capture = captureUnhandled();
+        t.hb.registerAsyncHelper('boom', function () {
+          throw new Error('inner failure');
+        });
+        t.hb.registerAsyncHelper('slow', function (options, cb) {
+          setTimeout(function () {
+            cb('slow');
+          }, 30);
+        });
+        t.render('boomSlow.hbs', {}, function (err) {
+          setTimeout(function () {
+            capture.restore();
+            try {
+              assert.ok(err);
+              assert.equal(err.message, 'inner failure');
+              assert.deepEqual(capture.unhandled, []);
             } catch (e) {
               return done(e);
             }
