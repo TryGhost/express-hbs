@@ -219,8 +219,8 @@ describe('layout cycles', function () {
           // Only the page template itself may be cached, never a layout stack.
           assert.ok(!Array.isArray(t.hb.cache[key]), 'cached layouts for ' + key);
         });
-        assert.ok(!t.hb.cache[file('spellings/default.hbs')]);
-        assert.ok(!t.hb.cache[file('spellings/base.hbs')]);
+        assert.ok(!t.hb.cache['layout:' + file('spellings/default.hbs')]);
+        assert.ok(!t.hb.cache['layout:' + file('spellings/base.hbs')]);
       } catch (e) {
         return done(e);
       }
@@ -228,12 +228,32 @@ describe('layout cycles', function () {
       t.render(file('chain/page.hbs'), { cache: true }, function (err, html) {
         if (err) return done(err);
         assert.equal(H.stripWs(html), '<html><article><main>page</main></article></html>');
-        assert.ok(Array.isArray(t.hb.cache[file('chain/post.hbs')]));
-        assert.ok(Array.isArray(t.hb.cache[file('chain/default.hbs')]));
+        assert.ok(Array.isArray(t.hb.cache['layout:' + file('chain/post.hbs')]));
+        assert.ok(Array.isArray(t.hb.cache['layout:' + file('chain/default.hbs')]));
 
         // The failing template still fails on a later render.
         t.render(file('spellings/index.hbs'), { cache: true }, function (err) {
           assert.equal(err && err.code, 'LAYOUT_CYCLE');
+          done();
+        });
+      });
+    });
+  });
+
+  it('caches a file used as both a page and a layout separately', function (done) {
+    var t = setup();
+    var post = '<html><article></article></html>';
+    var page = '<html><article><main>page</main></article></html>';
+    // post.hbs is cached as a page first, then as a layout, then rendered as a page again.
+    t.render(file('chain/post.hbs'), { cache: true }, function (err, html) {
+      if (err) return done(err);
+      assert.equal(H.stripWs(html), post);
+      t.render(file('chain/page.hbs'), { cache: true }, function (err, html) {
+        if (err) return done(err);
+        assert.equal(H.stripWs(html), page);
+        t.render(file('chain/post.hbs'), { cache: true }, function (err, html) {
+          if (err) return done(err);
+          assert.equal(H.stripWs(html), post);
           done();
         });
       });
