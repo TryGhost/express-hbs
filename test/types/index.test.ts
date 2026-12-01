@@ -14,6 +14,7 @@ app.engine(
     defaultLayout: __dirname + '/views/layout/default.hbs',
     restrictLayoutsTo: __dirname + '/views',
     templateOptions: { data: { site: 'test' } },
+    maxAsyncDepth: 16,
     onCompile(exhbs, source) {
       return exhbs.handlebars.compile(source, { preventIndent: true });
     },
