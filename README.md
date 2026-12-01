@@ -67,6 +67,7 @@ hbs.express4({
   layoutsDir: "{String} Path to layout templates",
   templateOptions: "{Object} options to pass to template()",
   beautify: "{Boolean} whether to pretty print HTML, see github.com/einars/js-beautify .jsbeautifyrc",
+  maxAsyncDepth: "{Number} Max nesting depth of async helpers, defaults to 32. 0 or Infinity disables the cap",
 
   // override the default compile
   onCompile: function(exhbs, source, filename) {
@@ -221,6 +222,24 @@ in markup
 ```
 
 The value returned by an async helper is ignored; only `cb` delivers output.
+
+### Async helper nesting depth
+
+Async and promise helpers resolve one level of nesting at a time, so a partial
+that includes itself inside an async block helper (for example
+`{{#asyncHelper}}{{> card}}{{/asyncHelper}}` in `partials/card.hbs`) would
+otherwise render forever. A render whose async helpers nest more than
+`maxAsyncDepth` levels deep (default `32`) fails with an error whose `code` is
+`ASYNC_HELPER_DEPTH_EXCEEDED` and that carries `maxAsyncDepth` and `depth`
+properties. The number of async helpers on a page does not count towards the
+cap, only how deeply they nest.
+
+```js
+app.engine('hbs', hbs.express4({
+  partialsDir: __dirname + '/views/partials',
+  maxAsyncDepth: 64 // 0 or Infinity disables the cap
+}));
+```
 
 ### Promise helpers
 

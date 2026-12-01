@@ -334,3 +334,279 @@ describe('registerPromiseHelper', function () {
     });
   });
 });
+
+describe('maxAsyncDepth', function () {
+  var dirname = __dirname + '/views/asyncDepth';
+
+  function delay() {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, 1);
+    });
+  }
+
+  // Registers `nest` (an async block helper that renders its block after a timer, like
+  // a helper doing I/O), `leaf` (an inline async helper), and the partials below.
+  // `calls.nest` counts how many times `nest` has started.
+  var kinds = {
+    registerAsyncHelper: function (hb, calls) {
+      hb.registerAsyncHelper('nest', function (options, cb) {
+        var self = this;
+        calls.nest++;
+        setTimeout(function () {
+          cb(new hb.SafeString(options.fn(self)));
+        }, 1);
+      });
+      hb.registerAsyncHelper('leaf', function (value, cb) {
+        setTimeout(function () {
+          cb('leaf-' + value);
+        }, 1);
+      });
+    },
+    registerPromiseHelper: function (hb, calls) {
+      hb.registerPromiseHelper('nest', async function (options) {
+        calls.nest++;
+        await delay();
+        return new hb.SafeString(options.fn(this));
+      });
+      hb.registerPromiseHelper('leaf', async function (value) {
+        await delay();
+        return 'leaf-' + value;
+      });
+    },
+  };
+
+  function setup(kind, engineOptions) {
+    var hb = hbs.create();
+    var calls = { nest: 0 };
+    kinds[kind](hb, calls);
+    // `level` nests one `nest` helper per object in the `next` chain.
+    hb.registerPartial('level', '{{#nest}}[{{#if next}}{{> level next}}{{else}}x{{/if}}]{{/nest}}');
+    // `card` includes itself inside an async helper, so it never stops nesting.
+    hb.registerPartial('card', '{{#nest}}card {{> card}}{{/nest}}');
+    var engine = hb.express4(Object.assign({ viewsDir: dirname }, engineOptions));
+    return {
+      hb: hb,
+      calls: calls,
+      render: function (file, locals, cb) {
+        locals = H.createLocals('express4', dirname, locals);
+        engine(dirname + '/' + file, locals, function (err, html) {
+          cb(err, html && html.trim(), locals);
+        });
+      },
+    };
+  }
+
+  // Mocha fails the run on unhandled rejections; take them over while a test checks for them.
+  function captureUnhandled() {
+    var unhandled = [];
+    function onUnhandled(reason) {
+      unhandled.push(reason);
+    }
+    var mochaListeners = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    process.on('unhandledRejection', onUnhandled);
+    return {
+      unhandled: unhandled,
+      restore: function () {
+        process.removeListener('unhandledRejection', onUnhandled);
+        mochaListeners.forEach(function (listener) {
+          process.on('unhandledRejection', listener);
+        });
+      },
+    };
+  }
+
+  function chain(depth) {
+    var node = null;
+    for (var i = 0; i < depth; i++) {
+      node = { next: node };
+    }
+    return node;
+  }
+
+  function expected(depth) {
+    return '['.repeat(depth) + 'x' + ']'.repeat(depth);
+  }
+
+  it('defaults to 32 and rejects invalid values at configure time', function () {
+    var hb = hbs.create();
+    hb.express4();
+    assert.equal(hb._options.maxAsyncDepth, 32);
+    hb.express4({ maxAsyncDepth: Infinity });
+    assert.equal(hb._options.maxAsyncDepth, Infinity);
+
+    [-1, 1.5, NaN, '3', null, -Infinity].forEach(function (value) {
+      assert.throws(function () {
+        hbs.create().express4({ maxAsyncDepth: value });
+      }, /maxAsyncDepth must be a non-negative integer or Infinity/);
+    });
+  });
+
+  Object.keys(kinds).forEach(function (kind) {
+    describe(kind, function () {
+      it('fails fast on a partial that includes itself inside an async helper', function (done) {
+        this.timeout(5000);
+        var t = setup(kind);
+        var start = Date.now();
+        t.render('recursive.hbs', {}, function (err, html, locals) {
+          var elapsed = Date.now() - start;
+          assert.ok(err, 'expected an error, got ' + html);
+          assert.equal(err.code, 'ASYNC_HELPER_DEPTH_EXCEEDED');
+          assert.equal(err.maxAsyncDepth, 32);
+          assert.equal(err.depth, 33);
+          assert.ok(err.message.indexOf('recursive.hbs') >= 0, err.message);
+          assert.ok(err.message.indexOf('includes itself') >= 0, err.message);
+          assert.ok(elapsed < 1000, 'took ' + elapsed + 'ms');
+          assert.deepEqual(Object.keys(locals.resolverCache), []);
+
+          // Helpers already in flight settle, but start no further async work.
+          setTimeout(function () {
+            var settled = t.calls.nest;
+            setTimeout(function () {
+              assert.equal(t.calls.nest, settled);
+              assert.deepEqual(Object.keys(locals.resolverCache), []);
+              done();
+            }, 50);
+          }, 20);
+        });
+      });
+
+      it('renders wide fan-out with the default cap', function (done) {
+        var t = setup(kind);
+        var items = [];
+        for (var i = 0; i < 120; i++) items.push(i);
+        t.render('fanout.hbs', { items: items }, function (err, html) {
+          if (err) return done(err);
+          assert.equal(t.calls.nest, 240);
+          assert.equal(
+            html,
+            items
+              .map(function (i) {
+                return 'leaf-' + i;
+              })
+              .join(''),
+          );
+          done();
+        });
+      });
+
+      it('renders nesting exactly at the cap', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 3 });
+        t.render('chain.hbs', { chain: chain(3) }, function (err, html) {
+          if (err) return done(err);
+          assert.equal(html, expected(3));
+          done();
+        });
+      });
+
+      it('fails one level past the cap', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 3 });
+        t.render('chain.hbs', { chain: chain(4) }, function (err) {
+          assert.ok(err);
+          assert.equal(err.code, 'ASYNC_HELPER_DEPTH_EXCEEDED');
+          assert.equal(err.maxAsyncDepth, 3);
+          assert.equal(err.depth, 4);
+          assert.ok(err.message.indexOf('more than 3 levels deep') >= 0, err.message);
+          done();
+        });
+      });
+
+      [0, Infinity].forEach(function (value) {
+        it('disables the cap with ' + value, function (done) {
+          var t = setup(kind, { maxAsyncDepth: value });
+          t.render('chain.hbs', { chain: chain(40) }, function (err, html) {
+            if (err) return done(err);
+            assert.equal(html, expected(40));
+            done();
+          });
+        });
+      });
+
+      // A sync helper can repeat one async placeholder; that is still one level deep.
+      it('counts a repeated placeholder as one level', function (done) {
+        var t = setup(kind);
+        t.hb.registerHelper('repeat', function (value, times) {
+          return new t.hb.SafeString(value.repeat(times));
+        });
+        t.render('repeat.hbs', {}, function (err, html) {
+          if (err) return done(err);
+          assert.equal(html, 'leaf-x'.repeat(40));
+          done();
+        });
+      });
+
+      // contentFor renders once and {{{block}}} returns the same string each time, so a
+      // layout that uses a block twice repeats its placeholders. That is one level deep.
+      it('counts a block used twice in a layout as one level', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 1 });
+        t.render('blockPage.hbs', {}, function (err, html) {
+          if (err) return done(err);
+          assert.equal(html, 'leaf-m|page|leaf-m');
+          done();
+        });
+      });
+
+      it('does not leave a rejection unhandled when the cap closes the cache', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 1 });
+        var capture = captureUnhandled();
+        t.hb.registerAsyncHelper('boom', function () {
+          throw new Error('inner failure');
+        });
+        t.render('boom.hbs', {}, function (err) {
+          setTimeout(function () {
+            capture.restore();
+            try {
+              assert.ok(err);
+              assert.equal(err.code, 'ASYNC_HELPER_DEPTH_EXCEEDED');
+              assert.ok(err.message.indexOf('more than 1 level deep') >= 0, err.message);
+              assert.deepEqual(capture.unhandled, []);
+            } catch (e) {
+              return done(e);
+            }
+            done();
+          }, 20);
+        });
+      });
+
+      // The inner helper throws while `slow` keeps the pass waiting across timer ticks,
+      // before the next done() attaches a handler to the inner promise.
+      it('reports a helper failure without an unhandled rejection while others are pending', function (done) {
+        var t = setup(kind);
+        var capture = captureUnhandled();
+        t.hb.registerAsyncHelper('boom', function () {
+          throw new Error('inner failure');
+        });
+        t.hb.registerAsyncHelper('slow', function (options, cb) {
+          setTimeout(function () {
+            cb('slow');
+          }, 30);
+        });
+        t.render('boomSlow.hbs', {}, function (err) {
+          setTimeout(function () {
+            capture.restore();
+            try {
+              assert.ok(err);
+              assert.equal(err.message, 'inner failure');
+              assert.deepEqual(capture.unhandled, []);
+            } catch (e) {
+              return done(e);
+            }
+            done();
+          }, 20);
+        });
+      });
+
+      it('does not share the depth count between concurrent renders', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 3 });
+        var pending = 5;
+        for (var i = 0; i < 5; i++) {
+          t.render('chain.hbs', { chain: chain(3) }, function (err, html) {
+            if (err) return done(err);
+            assert.equal(html, expected(3));
+            if (--pending === 0) done();
+          });
+        }
+      });
+    });
+  });
+});

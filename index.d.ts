@@ -37,6 +37,13 @@ declare namespace hbs {
     templateOptions?: Handlebars.RuntimeOptions;
     /** Pretty-print rendered HTML with js-beautify. */
     beautify?: boolean;
+    /**
+     * Maximum nesting depth of async and promise helpers before a render fails
+     * with an `ASYNC_HELPER_DEPTH_EXCEEDED` error. Catches partials that
+     * include themselves inside an async helper. Defaults to `32`; `0` or
+     * `Infinity` disables the cap.
+     */
+    maxAsyncDepth?: number;
     /** Override template compilation. */
     onCompile?: (exhbs: ExpressHbs, source: string, filename?: string) => CompiledTemplate;
   }
