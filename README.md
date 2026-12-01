@@ -182,8 +182,15 @@ There are three ways to use a layout, listed in precedence order:
 
 Layouts can be nested: just include a declarative layout tag within any layout
 template to have its content included in the declared "parent" layout.  Be
-aware that too much nesting can impact performances, and stay away from
-infinite loops!
+aware that too much nesting can impact performances.
+
+A layout chain that leads back to a file already in it, such as a layout that
+declares itself as its parent or a template that names itself as its layout,
+fails the render with an error whose `code` is `LAYOUT_CYCLE`. Its `layouts`
+property lists the absolute paths in the cycle, in order, and its message reads
+like `Recursive layout inheritance: default.hbs → base.hbs → default.hbs`.
+`{{!< default}}`, `{{!< ./default}}` and `{{!< default.hbs}}` count as the same
+file.
 
 ## Helpers
 
