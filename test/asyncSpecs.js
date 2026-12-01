@@ -514,6 +514,17 @@ describe('maxAsyncDepth', function () {
         });
       });
 
+      // contentFor renders once and {{{block}}} returns the same string each time, so a
+      // layout that uses a block twice repeats its placeholders. That is one level deep.
+      it('counts a block used twice in a layout as one level', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 1 });
+        t.render('blockPage.hbs', {}, function (err, html) {
+          if (err) return done(err);
+          assert.equal(html, 'leaf-m|page|leaf-m');
+          done();
+        });
+      });
+
       it('does not leave a rejection unhandled when the cap closes the cache', function (done) {
         var t = setup(kind, { maxAsyncDepth: 1 });
         var unhandled = [];
