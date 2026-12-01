@@ -385,6 +385,7 @@ describe('maxAsyncDepth', function () {
     hb.registerPartial('card', '{{#nest}}card {{> card}}{{/nest}}');
     var engine = hb.express4(Object.assign({ viewsDir: dirname }, engineOptions));
     return {
+      hb: hb,
       calls: calls,
       render: function (file, locals, cb) {
         locals = H.createLocals('express4', dirname, locals);
@@ -497,6 +498,53 @@ describe('maxAsyncDepth', function () {
             assert.equal(html, expected(40));
             done();
           });
+        });
+      });
+
+      // A sync helper can repeat one async placeholder; that is still one level deep.
+      it('counts a repeated placeholder as one level', function (done) {
+        var t = setup(kind);
+        t.hb.registerHelper('repeat', function (value, times) {
+          return new t.hb.SafeString(value.repeat(times));
+        });
+        t.render('repeat.hbs', {}, function (err, html) {
+          if (err) return done(err);
+          assert.equal(html, 'leaf-x'.repeat(40));
+          done();
+        });
+      });
+
+      it('does not leave a rejection unhandled when the cap closes the cache', function (done) {
+        var t = setup(kind, { maxAsyncDepth: 1 });
+        var unhandled = [];
+        function onUnhandled(reason) {
+          unhandled.push(reason);
+        }
+        // Mocha fails the run on unhandled rejections; take them over for this test.
+        var mochaListeners = process.listeners('unhandledRejection');
+        process.removeAllListeners('unhandledRejection');
+        process.on('unhandledRejection', onUnhandled);
+        function restore() {
+          process.removeListener('unhandledRejection', onUnhandled);
+          mochaListeners.forEach(function (listener) {
+            process.on('unhandledRejection', listener);
+          });
+        }
+        t.hb.registerAsyncHelper('boom', function () {
+          throw new Error('inner failure');
+        });
+        t.render('boom.hbs', {}, function (err) {
+          setTimeout(function () {
+            restore();
+            try {
+              assert.ok(err);
+              assert.equal(err.code, 'ASYNC_HELPER_DEPTH_EXCEEDED');
+              assert.deepEqual(unhandled, []);
+            } catch (e) {
+              return done(e);
+            }
+            done();
+          }, 20);
         });
       });
 
