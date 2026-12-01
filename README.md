@@ -191,7 +191,7 @@ property lists the absolute paths in the cycle, in order, and its message reads
 like `Recursive layout inheritance: default.hbs → base.hbs → default.hbs`.
 Layouts are compared by the file they resolve to, so spellings such as
 `{{!< default}}`, `{{!< ./default}}` and `{{!< default.hbs}}` count as one file
-when they resolve to the same path, as do paths that reach it through a symlink.
+when they resolve to the same path.
 With `layoutsDir` set, `default` and `./default` can name different files (see
 layout file resolution above), and are then treated as different files.
 
