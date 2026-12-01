@@ -190,7 +190,7 @@ fails the render with an error whose `code` is `LAYOUT_CYCLE`. Its `layouts`
 property lists the absolute paths in the cycle, in order, and its message reads
 like `Recursive layout inheritance: default.hbs → base.hbs → default.hbs`.
 `{{!< default}}`, `{{!< ./default}}` and `{{!< default.hbs}}` count as the same
-file.
+file, as do paths that reach it through a symlink.
 
 ## Helpers
 
