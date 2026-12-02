@@ -194,8 +194,10 @@ spellings such as `{{!< default}}`, `{{!< ./default}}` and `{{!< default.hbs}}`
 count as one file when they resolve to the same path.
 With `layoutsDir` set, `default` and `./default` can name different files (see
 layout file resolution above), and are then treated as different files.
-Symlinks are not followed when comparing paths, so a loop through a symlinked
-directory is not reported as `LAYOUT_CYCLE`. The render still fails, with the
+Symlinks are not followed when comparing paths, so two different paths to the
+same file through a symlink count as different files. A chain that repeats an
+absolute path is still reported as `LAYOUT_CYCLE`, but one that reaches the
+same file through a new path on every hop is not; that render fails with the
 filesystem error (such as `ELOOP`) raised once the path holds too many links.
 
 ## Helpers
