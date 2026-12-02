@@ -184,16 +184,19 @@ Layouts can be nested: just include a declarative layout tag within any layout
 template to have its content included in the declared "parent" layout.  Be
 aware that too much nesting can impact performances.
 
-A layout chain that leads back to a file already in it, such as a layout that
-declares itself as its parent or a template that names itself as its layout,
-fails the render with an error whose `code` is `LAYOUT_CYCLE`. Its `layouts`
-property lists the absolute paths in the cycle, in order, and its message reads
-like `Recursive layout inheritance: default.hbs → base.hbs → default.hbs`.
-Layouts are compared by the file they resolve to, so spellings such as
-`{{!< default}}`, `{{!< ./default}}` and `{{!< default.hbs}}` count as one file
-when they resolve to the same path.
+A layout chain that leads back to an absolute path already in it, such as a
+layout that declares itself as its parent or a template that names itself as
+its layout, fails the render with an error whose `code` is `LAYOUT_CYCLE`. Its
+`layouts` property lists the absolute paths in the cycle, in order, and its
+message reads like `Recursive layout inheritance: default.hbs → base.hbs →
+default.hbs`. Layouts are compared by the absolute path they resolve to, so
+spellings such as `{{!< default}}`, `{{!< ./default}}` and `{{!< default.hbs}}`
+count as one file when they resolve to the same path.
 With `layoutsDir` set, `default` and `./default` can name different files (see
 layout file resolution above), and are then treated as different files.
+Symlinks are not followed when comparing paths, so a loop through a symlinked
+directory is not reported as `LAYOUT_CYCLE`. The render still fails, with the
+filesystem error (such as `ELOOP`) raised once the path holds too many links.
 
 ## Helpers
 
