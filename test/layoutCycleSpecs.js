@@ -124,18 +124,6 @@ describe('layout cycles', function () {
         );
       });
 
-      it('fails on a render option that names the template as its layout', function (done) {
-        var t = setup({ viewsDir: root });
-        expectCycle(
-          t.render,
-          'self/plain.hbs',
-          { cache: cache, layout: 'self/plain' },
-          ['self/plain.hbs', 'self/plain.hbs'],
-          'plain.hbs → plain.hbs',
-          done,
-        );
-      });
-
       // `next` links back to its own directory, so every hop reaches the same file
       // through a new path: index.hbs, next/index.hbs, next/next/index.hbs, ... The
       // path check never matches, but the OS bounds the loop: once the path holds too

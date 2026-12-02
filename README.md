@@ -199,6 +199,10 @@ same file through a symlink count as different files. A chain that repeats an
 absolute path is still reported as `LAYOUT_CYCLE`, but one that reaches the
 same file through a new path on every hop is not; that render fails with the
 filesystem error (such as `ELOOP`) raised once the path holds too many links.
+A template with no layout declaration that is itself the outermost layout of
+the `layout` render option or of `defaultLayout` is not treated as a cycle,
+since nothing loops: it is rendered as the page and again as the layout
+around it.
 
 ## Helpers
 
