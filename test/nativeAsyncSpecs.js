@@ -1033,6 +1033,46 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
+    it('keeps the helpers of resumed work when it renders the template again', async () => {
+      const hb = create();
+      let open;
+      const gate = new Promise((resolve) => (open = resolve));
+      hb.registerHelper('wait', () => gate.then(() => true));
+      // #with renders its block with the helpers on the container, after the nested
+      // render has run.
+      const template = compile(hb, '{{#if (wait)}}{{nest}}{{#with this}}{{who}}{{/with}}{{/if}}');
+      let nested;
+      const outer = template(
+        {},
+        {
+          helpers: {
+            who: () => 'outer',
+            nest: () => {
+              nested = template({}, { helpers: { who: () => 'inner', nest: () => '' } });
+              return '';
+            },
+          },
+        },
+      );
+      open();
+      assert.equal(await outer, 'outer');
+      assert.equal(await nested, 'inner');
+    });
+
+    it('keeps the prototype access settings of each render for work that runs later', async () => {
+      const hb = create();
+      let open;
+      const gate = new Promise((resolve) => (open = resolve));
+      hb.registerHelper('wait', () => gate.then(() => true));
+      const template = compile(hb, '{{#if (wait)}}[{{obj.inherited}}]{{/if}}');
+      const obj = Object.create({ inherited: 'x' });
+      const denied = template({ obj });
+      const allowed = template({ obj }, { allowedProtoProperties: { inherited: true } });
+      open();
+      assert.equal(await allowed, '[x]');
+      assert.equal(await denied, '[]');
+    });
+
     it('gives a render its own signal when it reuses @data from a failed render', async () => {
       const { hb, calls } = setup();
       let saved;
