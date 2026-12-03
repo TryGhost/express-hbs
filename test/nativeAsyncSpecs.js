@@ -26,53 +26,6 @@ describe("asyncHelpers: 'native'", () => {
   }
 
   describe('configuration', () => {
-    describe('Handlebars support check', () => {
-      // A Handlebars compiler whose helper calls bypass the hook the async compiler
-      // uses, as a changed Handlebars release might.
-      function changedEnv() {
-        const env = Handlebars.create();
-        env.JavaScriptCompiler = class extends env.JavaScriptCompiler {
-          invokeHelper(...args) {
-            const source = this.source;
-            const functionCall = source.functionCall;
-            source.functionCall = Object.getPrototypeOf(source).functionCall;
-            try {
-              return super.invokeHelper(...args);
-            } finally {
-              source.functionCall = functionCall;
-            }
-          }
-        };
-        return env;
-      }
-
-      it('accepts the installed Handlebars', () => {
-        assert.doesNotThrow(() => asyncCompiler.assertSupported(Handlebars.create()));
-      });
-
-      it('refuses a Handlebars compiler it cannot reroute, leaving it unchanged', () => {
-        const env = changedEnv();
-        const Compiler = env.JavaScriptCompiler;
-        const hb = hbs.create();
-        assert.throws(
-          () => hb.express4({ handlebars: env, asyncHelpers: 'native' }),
-          /does not support Handlebars .*: helper or partial calls were not rerouted/,
-        );
-        assert.equal(env.JavaScriptCompiler, Compiler);
-        assert.equal(asyncCompiler.runtimeOf(env), undefined);
-        assert.equal(hb._options, undefined);
-        assert.throws(() => asyncCompiler.install(env), /does not support Handlebars/);
-        assert.equal(compile({ handlebars: env }, '{{a}}')({ a: 'x' }), 'x');
-      });
-
-      it('refuses a Handlebars compiler without a method it overrides', () => {
-        const env = Handlebars.create();
-        env.JavaScriptCompiler = class extends env.JavaScriptCompiler {};
-        env.JavaScriptCompiler.prototype.invokePartial = undefined;
-        assert.throws(() => asyncCompiler.assertSupported(env), /compiler has no invokePartial/);
-      });
-    });
-
     it("defaults to 'legacy' and rejects unknown values", () => {
       const hb = hbs.create();
       hb.express4();
@@ -85,70 +38,52 @@ describe("asyncHelpers: 'native'", () => {
       }
     });
 
+    it('refuses Handlebars versions other than 4.7.x, leaving the instance unchanged', () => {
+      const hb = hbs.create();
+      hb.handlebars.VERSION = '4.8.0';
+      assert.throws(
+        () => hb.express4({ asyncHelpers: 'native' }),
+        /supports Handlebars 4\.7\.x, not 4\.8\.0/,
+      );
+      assert.equal(hb._options, undefined);
+      assert.ok(!asyncCompiler.isInstalled(hb.handlebars));
+    });
+
+    it('refuses the handlebars option', () => {
+      const env = Handlebars.create();
+      assert.throws(
+        () => hbs.create().express4({ handlebars: env, asyncHelpers: 'native' }),
+        /handlebars option is not supported with asyncHelpers: 'native'/,
+      );
+      assert.ok(!asyncCompiler.isInstalled(env));
+    });
+
     it('refuses legacy mode on a Handlebars environment set up for native mode', () => {
       const hb = hbs.create();
       hb.express4({ asyncHelpers: 'native' });
       assert.throws(() => hb.express4({ asyncHelpers: 'legacy' }), /Use a separate instance/);
+      assert.throws(
+        () => hbs.create().express4({ handlebars: hb.handlebars }),
+        /Use a separate instance/,
+      );
       // A separate instance is unaffected.
       hbs.create().express4({ asyncHelpers: 'legacy' });
     });
 
-    it('refuses native mode on a Handlebars environment another instance uses in legacy mode', () => {
-      const env = Handlebars.create();
-      hbs.create().express4({ handlebars: env });
-      assert.throws(
-        () => hbs.create().express4({ handlebars: env, asyncHelpers: 'native' }),
-        /Use a separate instance/,
-      );
-      assert.ok(!env.JavaScriptCompiler.prototype.mergeSource.toString().includes('finish'));
-      // An instance can switch its own environment to native mode.
-      const hb = hbs.create();
-      hb.express4();
-      hb.express4({ asyncHelpers: 'native' });
-    });
-
-    it('leaves instances unchanged when a switch to native mode is refused', () => {
-      const env = Handlebars.create();
+    it('refuses native mode on a Handlebars environment another instance shares', () => {
       const a = hbs.create();
       const b = hbs.create();
-      a.express4({ handlebars: env });
-      b.express4({ handlebars: env });
-      assert.throws(() => a.express4({ handlebars: env, asyncHelpers: 'native' }), /separate/);
-      assert.equal(a._options.asyncHelpers, 'legacy');
-      // a still uses the environment in legacy mode, so b can't switch either.
-      assert.throws(() => b.express4({ handlebars: env, asyncHelpers: 'native' }), /separate/);
-      assert.ok(!asyncCompiler.isInstalled(env));
-    });
-
-    it('stops counting an instance as a legacy user of an environment it moved off', () => {
-      const env = Handlebars.create();
+      b.express4({ handlebars: a.handlebars });
+      for (const hb of [a, b]) {
+        assert.throws(() => hb.express4({ asyncHelpers: 'native' }), /Use a separate instance/);
+      }
+      assert.ok(!asyncCompiler.isInstalled(a.handlebars));
+      assert.equal(b._options.asyncHelpers, 'legacy');
+      // An instance can switch its own environment to native mode, and change its cap.
       const hb = hbs.create();
-      hb.express4({ handlebars: env });
-      hb.express4({ handlebars: Handlebars.create() });
-      hbs.create().express4({ handlebars: env, asyncHelpers: 'native' });
-    });
-
-    it('rejects conflicting maxAsyncDepth values for one Handlebars environment', () => {
-      const env = Handlebars.create();
-      const first = hbs.create();
-      first.express4({ handlebars: env, asyncHelpers: 'native', maxAsyncDepth: 5 });
-      // The instance that set the cap can change it.
-      first.express4({ handlebars: env, asyncHelpers: 'native', maxAsyncDepth: 6 });
-      // Another instance can share the environment if it uses the same cap...
-      hbs.create().express4({ handlebars: env, asyncHelpers: 'native', maxAsyncDepth: 6 });
-      // ...but not replace it.
-      assert.throws(
-        () => hbs.create().express4({ handlebars: env, asyncHelpers: 'native' }),
-        /maxAsyncDepth 32 conflicts with 6/,
-      );
-    });
-
-    it('sets up a Handlebars environment passed as the handlebars option', async () => {
-      const env = Handlebars.create();
-      const hb = hbs.create();
-      hb.express4({ handlebars: env, asyncHelpers: 'native' });
-      env.registerHelper('later', (value) => delay(1, value));
-      assert.equal(await env.compile('{{later "x"}}')({}), 'x');
+      hb.express4();
+      hb.express4({ asyncHelpers: 'native', maxAsyncDepth: 5 });
+      hb.express4({ asyncHelpers: 'native', maxAsyncDepth: 6 });
     });
   });
 
@@ -238,30 +173,17 @@ describe("asyncHelpers: 'native'", () => {
       assert.deepEqual(await Promise.all([first, second]), ['A/<A>', 'B/<B>']);
     });
 
-    it('keeps the output of decorators around a template', async () => {
+    it('supports inline partials but refuses other decorators', async () => {
       const hb = create();
+      const inline = '{{#*inline "x"}}<{{later "y"}}>{{/inline}}{{> x}}';
+      assert.equal(await compile(hb, inline)({}), '<y>');
       hb.handlebars.registerDecorator('brackets', (fn) => (context, options) => {
         return `[${fn(context, options)}]`;
       });
-      assert.equal(compile(hb, '{{* brackets}}x')({}), '[x]');
-      assert.equal(await compile(hb, '{{* brackets}}x{{later "y"}}z')({}), '[xyz]');
-    });
-
-    it('fails the render when a decorator changes pending output', async () => {
-      const hb = create();
-      hb.handlebars.registerDecorator('upper', (fn) => (context, options) => {
-        return fn(context, options).toUpperCase();
-      });
-      hb.handlebars.registerDecorator('drop', (fn) => (context, options) => {
-        fn(context, options);
-        return 'gone';
-      });
-      assert.equal(compile(hb, '{{* upper}}x')({}), 'X');
-      for (const source of ['{{* upper}}x{{later "y"}}', '{{* drop}}x{{later "y"}}']) {
-        await assert.rejects(Promise.resolve(compile(hb, source)({})), {
-          code: asyncCompiler.DECORATOR_CODE,
-        });
-      }
+      assert.throws(
+        () => compile(hb, '{{* brackets}}x')({}),
+        /Decorators other than inline partials are not supported .* found "brackets"/,
+      );
     });
 
     it('reuses template instances without mixing up renders', async () => {

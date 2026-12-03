@@ -369,9 +369,7 @@ What changes:
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
 - Partials wait for a promised name, context or hash value.
-- `maxAsyncDepth` works as before. It applies to the whole Handlebars environment,
-  so instances that share one through the `handlebars` option must use the same
-  value; a different value throws. Templates are always compiled with `@data`,
+- `maxAsyncDepth` works as before. Templates are always compiled with `@data`,
   even when a custom `onCompile` passes `data: false`, because the depth is
   tracked there.
 - Partials nested more than 128 levels deep, usually a partial that includes
@@ -400,19 +398,18 @@ What block helpers need to do differently:
   moved on, for example in a loop that reuses one data frame. Its `@data` is
   copied when it is deferred, but anything else the helper changes on shared
   objects after calling `options.fn()` may be seen by the block.
-- Decorators may add to or wrap the output they are given, for example
-  `` `[${fn(context, options)}]` ``. A decorator that changes or drops that output,
-  such as one that uppercases it, fails the render when the template has async
-  output, with an error whose `code` is `ASYNC_OUTPUT_CHANGED_BY_DECORATOR`.
 
-Native mode builds on internals of Handlebars' compiler, so express-hbs depends on
-Handlebars `~4.7.10` and checks the compiler when native mode is set up. If you
-pass your own `handlebars` and the check fails, setting up the instance throws an
-error, and the instance and environment are left as they were.
+Limitations:
 
-Native mode sets up the Handlebars environment for good. An instance in native
-mode cannot be switched back with `asyncHelpers: 'legacy'`; use separate
-instances (`hbs.create()`) for each mode.
+- Native mode uses the instance's own Handlebars environment, `instance.handlebars`,
+  and sets it up for good. The `handlebars` option is not supported, an instance in
+  native mode cannot be switched back with `asyncHelpers: 'legacy'`, and an
+  environment another instance uses through the `handlebars` option cannot be
+  switched to native mode. Use separate instances (`hbs.create()`) for each mode.
+- Decorators other than inline partials (`{{#*inline}}`) are not supported; a
+  template that uses one fails to compile.
+- Native mode builds on internals of Handlebars' compiler, so it supports
+  Handlebars 4.7.x only, and express-hbs depends on Handlebars `~4.7.10`.
 
 
 ## i18n support

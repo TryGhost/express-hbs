@@ -25,7 +25,7 @@ declare namespace hbs {
     defaultLayout?: string;
     /** Extension for templates and partials. Defaults to `.hbs`. */
     extname?: string;
-    /** Handlebars module to use instead of the bundled instance. */
+    /** Handlebars module to use instead of the bundled instance. Not supported with `asyncHelpers: 'native'`. */
     handlebars?: HandlebarsEnvironment;
     /** i18n object; registers the `__` and `__n` helpers. */
     i18n?: I18n;
@@ -53,9 +53,10 @@ declare namespace hbs {
      * - `'native'` (beta): any helper may return a promise, and templates wait for it
      *   wherever its value is used, including subexpressions and block conditions.
      *   Block output that contains async helpers is a promise, so block helpers
-     *   must combine and transform it with `joinOutput` and `mapOutput`. Sets up
-     *   the Handlebars environment for good; it can no longer be used in legacy
-     *   mode.
+     *   must combine and transform it with `joinOutput` and `mapOutput`. Uses the
+     *   instance's own Handlebars environment and sets it up for good, so it can't
+     *   be combined with the `handlebars` option or switched back to legacy mode.
+     *   Decorators other than inline partials are not supported.
      */
     asyncHelpers?: 'legacy' | 'native';
     /** Override template compilation. */
