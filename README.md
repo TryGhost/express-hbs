@@ -111,6 +111,19 @@ Promise helpers infer `context` and `options` without `satisfies`:
 hbs.registerPromiseHelper('lookup', async (context, options) => options.hash.fallback ?? context);
 ```
 
+For [native async helpers](#native-async-helpers-beta), create the instance with
+`hbs.create<'native'>()`. Its compiled templates are typed to return
+`string | Promise<string>`, and `express4()` requires `asyncHelpers: 'native'`:
+
+```ts
+const engine = hbs.create<'native'>();
+app.engine('hbs', engine.express4({ asyncHelpers: 'native' }));
+const html = await engine.compile('{{title}}')({ title: 'Hi' });
+```
+
+Other instances keep the legacy types. If the mode is only known at runtime, use
+`hbs.create<hbs.AsyncHelpersMode>()`.
+
 ## Syntax
 
 To mark where a layout should insert page content:

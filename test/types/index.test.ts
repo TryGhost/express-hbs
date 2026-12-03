@@ -21,10 +21,40 @@ app.engine(
   }),
 );
 app.engine('html', hbs.express3());
-hbs.create().express4({ asyncHelpers: 'native' });
 hbs.create().express4({ asyncHelpers: 'legacy' });
 // @ts-expect-error asyncHelpers must be 'legacy' or 'native'
 hbs.create().express4({ asyncHelpers: true });
+// @ts-expect-error native mode needs an instance typed for it: hbs.create<'native'>()
+hbs.create().express4({ asyncHelpers: 'native' });
+
+// Native mode: templates may return a promise.
+const native = hbs.create<'native'>();
+native.express4({
+  asyncHelpers: 'native',
+  maxAsyncDepth: 0,
+  onCompile(exhbs, source) {
+    return exhbs.handlebars.compile(source, { preventIndent: true });
+  },
+});
+// @ts-expect-error an instance typed for native mode must set asyncHelpers: 'native'
+native.express4();
+// @ts-expect-error the handlebars option is not supported in native mode
+native.express4({ asyncHelpers: 'native', handlebars: Handlebars.create() });
+const nativeTpl = native.compile('{{x}}', 'x.hbs');
+const nativeOut: string | Promise<string> = nativeTpl({ x: 1 });
+const nativeFile: string | undefined = nativeTpl.__filename;
+// @ts-expect-error a native template may return a promise
+const nativeString: string = nativeTpl({ x: 1 });
+const envOut: string | Promise<string> = native.handlebars.compile('{{x}}')({ x: 1 });
+// @ts-expect-error a native template may return a promise
+native.handlebars.compile('{{x}}')({ x: 1 }).trim();
+native.handlebars.registerHelper('later', async (value: unknown) => value);
+const nativeEngine: hbs.Engine = native.express4({ asyncHelpers: 'native' });
+// A mode chosen at runtime gets both shapes.
+const either = hbs.create<hbs.AsyncHelpersMode>();
+either.express4({ asyncHelpers: process.env.NATIVE ? 'native' : 'legacy' });
+const eitherOut: string | Promise<string> = either.compile('{{x}}')({});
+void [nativeOut, nativeFile, nativeString, envOut, nativeEngine, eitherOut];
 
 // Helpers.
 hbs.registerHelper('link', function (text: string, options) {
@@ -125,3 +155,14 @@ engine(__dirname + '/b.hbs', { layout: false }, () => {});
 engine(__dirname + '/c.hbs', { layout: 0 }, () => {});
 // @ts-expect-error layout must be a string or a falsy value
 engine(__dirname + '/d.hbs', { layout: 1 }, () => {});
+
+// Existing uses of the Options type keep working.
+const legacyOptions: hbs.Options = { extname: '.hbs', handlebars: Handlebars.create() };
+interface AppOptions extends hbs.Options {
+  appName: string;
+}
+const appOptions: AppOptions = { appName: 'x', asyncHelpers: 'legacy' };
+hbs.express4(appOptions);
+const nativeOptions: hbs.Options<'native'> = { asyncHelpers: 'native' };
+native.express4(nativeOptions);
+void legacyOptions;
