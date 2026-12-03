@@ -6,6 +6,20 @@ const hbs = require('..');
 const H = require('./helpers');
 const asyncCompiler = require('../lib/async-compiler');
 
+// A SafeString class like the one in a second copy of Handlebars, which an app gets
+// when its own handlebars dependency isn't deduplicated with express-hbs's.
+class OtherSafeString {
+  constructor(string) {
+    this.string = string;
+  }
+  toString() {
+    return '' + this.string;
+  }
+  toHTML() {
+    return '' + this.string;
+  }
+}
+
 const delay = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
 
 describe("asyncHelpers: 'native'", () => {
@@ -241,16 +255,21 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
-    it('joins and maps a SafeString wrapping async block output', async () => {
-      const hb = create();
-      hb.registerHelper('wrap', (options) =>
-        hbs.joinOutput(['[', new hbs.SafeString(options.fn()), ']']),
-      );
-      hb.registerHelper('upper', (options) =>
-        hbs.mapOutput(new hbs.SafeString(options.fn()), (s) => s.toUpperCase()),
-      );
-      const source = '{{#wrap}}{{later "a"}}{{/wrap}}{{#upper}}{{later "b"}}{{/upper}}';
-      assert.equal(await compile(hb, source)({}), '[a]B');
+    [
+      ['', hbs.SafeString],
+      [' from another copy of Handlebars', OtherSafeString],
+    ].forEach(([from, SafeString]) => {
+      it(`joins and maps a SafeString${from} wrapping async block output`, async () => {
+        const hb = create();
+        hb.registerHelper('wrap', (options) =>
+          hbs.joinOutput(['[', new SafeString(options.fn()), ']']),
+        );
+        hb.registerHelper('upper', (options) =>
+          hbs.mapOutput(new SafeString(options.fn()), (s) => s.toUpperCase()),
+        );
+        const source = '{{#wrap}}{{later "a"}}{{/wrap}}{{#upper}}{{later "b"}}{{/upper}}';
+        assert.equal(await compile(hb, source)({}), '[a]B');
+      });
     });
 
     it('converts each joinOutput part once, including symbols', async () => {
@@ -1258,13 +1277,18 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(compile(hb, '{{#concat 2}}x{{/concat}}')({}), 'xx');
     });
 
-    it('resolves a SafeString wrapping async block output', async () => {
-      const hb = create();
-      hb.registerHelper('wrap', function (options) {
-        return new hb.SafeString(options.fn(this));
+    [
+      ['', hbs.SafeString],
+      [' from another copy of Handlebars', OtherSafeString],
+    ].forEach(([from, SafeString]) => {
+      it(`resolves a SafeString${from} wrapping async block output`, async () => {
+        const hb = create();
+        hb.registerHelper('wrap', function (options) {
+          return new SafeString(options.fn(this));
+        });
+        const source = '{{#wrap}}<b>{{/wrap}}|{{#wrap}}<{{later "x"}}>{{/wrap}}';
+        assert.equal(await compile(hb, source)({}), '<b>|<x>');
       });
-      const source = '{{#wrap}}<b>{{/wrap}}|{{#wrap}}<{{later "x"}}>{{/wrap}}';
-      assert.equal(await compile(hb, source)({}), '<b>|<x>');
     });
   });
 
