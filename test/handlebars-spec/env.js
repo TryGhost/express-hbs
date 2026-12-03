@@ -21,7 +21,8 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function setup(specDir, mode) {
   // Renders and checks started by the running test; the runner waits for them.
-  const state = { pending: [], checks: [] };
+  // `handled` holds the renders an assertion consumed. The rest must not reject.
+  const state = { pending: [], checks: [], handled: new Set() };
 
   const DELAYED = Symbol('delayed');
   const delay = (fn) => {
@@ -93,6 +94,7 @@ function setup(specDir, mode) {
 
   // Assertions that wait for promised output. Upstream's assert synchronously.
   const check = (promise) => state.checks.push(promise);
+  const handle = (render) => state.handled.add(render);
   const throwsLike = (err, errorLike, matcher, message) =>
     chai
       .expect(() => {
@@ -104,6 +106,7 @@ function setup(specDir, mode) {
   Bench.prototype.toCompileTo = function (expected) {
     const result = this._compileAndExecute();
     if (!isThenable(result)) return chai.expect(result).to.equal(expected, this.message);
+    handle(result);
     check(result.then((actual) => chai.expect(actual).to.equal(expected, this.message)));
   };
   Bench.prototype.toThrow = function (errorLike, matcher) {
@@ -114,6 +117,7 @@ function setup(specDir, mode) {
       return throwsLike(err, errorLike, matcher, this.message);
     }
     if (!isThenable(result)) throw new chai.AssertionError(`Expected to throw: ${this.message}`);
+    handle(result);
     check(
       result.then(
         () => {
@@ -126,8 +130,10 @@ function setup(specDir, mode) {
 
   const equals = global.equals;
   global.equals = global.equal = (actual, expected, message) => {
-    if (isThenable(actual)) check(actual.then((value) => equals(value, expected, message)));
-    else equals(actual, expected, message);
+    if (isThenable(actual)) {
+      handle(actual);
+      check(actual.then((value) => equals(value, expected, message)));
+    } else equals(actual, expected, message);
   };
   global.shouldCompileToWithPartials = (source, hashOrArray, partials, expected, message) =>
     global.equals(global.compileWithPartials(source, hashOrArray, partials), expected, message);
@@ -143,6 +149,7 @@ function setup(specDir, mode) {
     }
     const started = state.pending.slice(before);
     if (threw || started.length === 0) return shouldThrow(callback, type, message);
+    started.forEach(handle);
     check(
       Promise.allSettled(started).then((results) => {
         const rejected = results.find((result) => result.status === 'rejected');
@@ -164,10 +171,23 @@ function setup(specDir, mode) {
     return async function () {
       state.pending = [];
       state.checks = [];
+      state.handled = new Set();
       const result = fn.call(this);
       if (isThenable(result)) await result;
       // A check can start further checks.
       for (let i = 0; i < state.checks.length; i++) await state.checks[i];
+      // A render no assertion consumed must still succeed, as it would have to with
+      // stock Handlebars, where it throws synchronously.
+      for (let i = 0; i < state.pending.length; i++) {
+        const render = state.pending[i];
+        if (state.handled.has(render)) continue;
+        try {
+          await render;
+        } catch (err) {
+          err.message = `A render the test did not assert on rejected: ${err.message}`;
+          throw err;
+        }
+      }
     };
   };
 
