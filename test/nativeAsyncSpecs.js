@@ -164,6 +164,16 @@ describe("asyncHelpers: 'native'", () => {
         '{{#afterAwait}}{{> x}}{{/afterAwait}}{{> x}}';
       assert.equal(await compile(hb, source)({}), '<y><y>|IGG');
     });
+
+    it('keeps inline partials in scope for the block of a partial that renders later', async () => {
+      const hb = create();
+      hb.registerPartial('card', '[{{> @partial-block}}|{{name}}]');
+      const source =
+        '{{#*inline "y"}}Y{{/inline}}' +
+        '{{#> card (later this)}}{{> y}}{{/card}}{{#> card this}}{{> y}}{{/card}}';
+      assert.equal(await compile(hb, source)({ name: 'n' }), '[Y|n][Y|n]');
+    });
+
     it('waits for a promised dynamic partial name and promised partial hash values', async () => {
       const hb = create();
       hb.registerPartial('card', '{{post.title}}|{{kind}}');

@@ -53,7 +53,17 @@ const nativeEngine: hbs.Engine = native.express4({ asyncHelpers: 'native' });
 // A mode chosen at runtime gets both shapes.
 const either = hbs.create<hbs.AsyncHelpersMode>();
 either.express4({ asyncHelpers: process.env.NATIVE ? 'native' : 'legacy' });
+const mode: hbs.AsyncHelpersMode = process.env.NATIVE ? 'native' : 'legacy';
+either.express4({ asyncHelpers: mode });
+either.express4({ handlebars: Handlebars.create() });
+// @ts-expect-error the handlebars option is not supported in native mode
+either.express4({ asyncHelpers: 'native', handlebars: Handlebars.create() });
 const eitherOut: string | Promise<string> = either.compile('{{x}}')({});
+// Native templates, compiled or as source, register as partials.
+native.handlebars.registerPartial('p', native.handlebars.compile('Hi'));
+native.handlebars.registerPartial({ q: '{{x}}', r: native.handlebars.compile('{{x}}') });
+// @ts-expect-error a partial is a template or its source
+native.handlebars.registerPartial('p', 1);
 void [nativeOut, nativeFile, nativeString, envOut, nativeEngine, eitherOut];
 
 // Helpers.

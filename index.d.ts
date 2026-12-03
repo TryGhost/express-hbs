@@ -27,9 +27,15 @@ declare namespace hbs {
     : CompiledTemplate;
 
   /** The Handlebars environment of an instance in native mode. */
-  type NativeHandlebarsEnvironment = Omit<HandlebarsEnvironment, 'compile' | 'template'> & {
+  type NativeHandlebarsEnvironment = Omit<
+    HandlebarsEnvironment,
+    'compile' | 'template' | 'registerPartial'
+  > & {
     compile<T = any>(input: any, options?: CompileOptions): NativeTemplateDelegate<T>;
     template<T = any>(precompilation: TemplateSpecification): NativeTemplateDelegate<T>;
+    /** Registers a partial: a template source string or a compiled template. */
+    registerPartial(name: string, partial: string | NativeTemplateDelegate): void;
+    registerPartial(spec: { [name: string]: string | NativeTemplateDelegate }): void;
   };
 
   /** The Handlebars environment type of an instance in mode `M`. */
@@ -110,12 +116,8 @@ declare namespace hbs {
           /** Handlebars module to use instead of the bundled instance. */
           handlebars?: HandlebarsEnvironment;
         }
-      : {
-          /** The mode, when it is only known at runtime. */
-          asyncHelpers?: AsyncHelpersMode;
-          /** Handlebars module to use instead of the bundled instance. Legacy mode only. */
-          handlebars?: HandlebarsEnvironment;
-        };
+      : // The mode, when it is only known at runtime: either shape.
+        ModeOptions<'native'> | ModeOptions<'legacy'>;
 
   /** Options for `express3()` / `express4()` on an instance in mode `M`. */
   type Options<M extends AsyncHelpersMode = 'legacy'> = BaseOptions<M> & ModeOptions<M>;
