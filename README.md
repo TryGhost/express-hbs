@@ -397,6 +397,10 @@ What block helpers need to do differently:
   moved on, for example in a loop that reuses one data frame. Its `@data` is
   copied when it is deferred, but anything else the helper changes on shared
   objects after calling `options.fn()` may be seen by the block.
+- Decorators may add to or wrap the output they are given, for example
+  `` `[${fn(context, options)}]` ``. A decorator that changes or drops that output,
+  such as one that uppercases it, fails the render when the template has async
+  output, with an error whose `code` is `ASYNC_OUTPUT_CHANGED_BY_DECORATOR`.
 
 Native mode sets up the Handlebars environment for good. An instance in native
 mode cannot be switched back with `asyncHelpers: 'legacy'`; use separate

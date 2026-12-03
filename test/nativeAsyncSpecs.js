@@ -200,6 +200,46 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(hb, '{{* brackets}}x{{later "y"}}z')({}), '[xyz]');
     });
 
+    it('fails the render when a decorator changes pending output', async () => {
+      const hb = create();
+      hb.handlebars.registerDecorator('upper', (fn) => (context, options) => {
+        return fn(context, options).toUpperCase();
+      });
+      hb.handlebars.registerDecorator('drop', (fn) => (context, options) => {
+        fn(context, options);
+        return 'gone';
+      });
+      assert.equal(compile(hb, '{{* upper}}x')({}), 'X');
+      for (const source of ['{{* upper}}x{{later "y"}}', '{{* drop}}x{{later "y"}}']) {
+        await assert.rejects(Promise.resolve(compile(hb, source)({})), {
+          code: asyncCompiler.DECORATOR_CODE,
+        });
+      }
+    });
+
+    it('reuses template instances without mixing up renders', async () => {
+      const hb = create();
+      hb.registerHelper('gate', (ms) => delay(ms, true));
+      const template = compile(hb, '{{#if (gate ms)}}{{label}}{{/if}}{{label}}');
+      const label = (value) => ({ helpers: { label: () => value } });
+      // A sync render and a failed render while a slow one is pending.
+      const slow = template({ ms: 10 }, label('S'));
+      assert.equal(compile(hb, '{{label}}')({}, label('x')), 'x');
+      await assert.rejects(
+        Promise.resolve(
+          template({ ms: 1 }, { helpers: { label: () => Promise.reject(new Error('no')) } }),
+        ),
+        /no/,
+      );
+      const fast = await template({ ms: 1 }, label('F'));
+      assert.equal(fast, 'FF');
+      assert.equal(await slow, 'SS');
+      // Sequential renders after the pending ones resolved.
+      for (const value of ['1', '2', '3']) {
+        assert.equal(await template({ ms: 0 }, label(value)), value + value);
+      }
+    });
+
     it('fails the render when a contentFor block that no layout uses fails', (done) => {
       const hb = create();
       hb.registerHelper('fail', () => Promise.reject(new Error('content failed')));
@@ -250,6 +290,19 @@ describe("asyncHelpers: 'native'", () => {
       await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {
         code: 'PARTIAL_DEPTH_EXCEEDED',
       });
+    });
+
+    it('fails a partial that includes itself through an async helper that renders its block before awaiting', async () => {
+      for (const maxAsyncDepth of [1, 0]) {
+        const hb = setup(maxAsyncDepth);
+        hb.registerHelper('eager', async function (options) {
+          return await options.fn(this);
+        });
+        hb.registerPartial('loop', 'x{{#eager}}{{> loop}}{{/eager}}');
+        await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {
+          code: 'PARTIAL_DEPTH_EXCEEDED',
+        });
+      }
     });
 
     it('renders partials nested to the limit, with and without async helpers', async () => {
