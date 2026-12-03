@@ -191,9 +191,11 @@ function setup(specDir, mode) {
         const render = state.pending[i];
         if (state.handled.has(render)) continue;
         await attempt(() =>
-          render.catch((err) => {
-            err.message = `A render the test did not assert on rejected: ${err.message}`;
-            throw err;
+          render.catch((reason) => {
+            const message = reason instanceof Error ? reason.message : String(reason);
+            throw new Error(`A render the test did not assert on rejected: ${message}`, {
+              cause: reason,
+            });
           }),
         );
       }

@@ -207,6 +207,22 @@ describe("asyncHelpers: 'native'", () => {
       }
     });
 
+    it('waits for a function partial that returns a promise', async () => {
+      const hb = create();
+      hb.handlebars.registerPartial('card', () => Promise.resolve('X'));
+      assert.equal(await compile(hb, 'A{{> card}}B\n  {{> card}}')({}), 'AXB\n  X');
+    });
+
+    it('keeps inline partials in scope for an async block helper that waits for its argument', async () => {
+      const hb = create();
+      hb.registerHelper('block', async function (value, options) {
+        await delay(5);
+        return options.fn(this);
+      });
+      const source = '{{#*inline "x"}}X{{/inline}}{{#block (later true)}}{{> x}}{{/block}}';
+      assert.equal(await compile(hb, source)({}), 'X');
+    });
+
     it('waits for a promised dynamic partial name and promised partial hash values', async () => {
       const hb = create();
       hb.registerPartial('card', '{{post.title}}|{{kind}}');
@@ -297,9 +313,23 @@ describe("asyncHelpers: 'native'", () => {
           return 'p';
         },
       };
-      assert.equal(await hbs.joinOutput([part, Symbol('s'), delay(1, 'x')]), 'pSymbol(s)x');
+      const later = compile(create(), '{{later "x"}}')({});
+      assert.equal(await hbs.joinOutput([part, Symbol('s'), later]), 'pSymbol(s)x');
       assert.equal(conversions, 1);
       assert.equal(hbs.joinOutput([Symbol('s')]), 'Symbol(s)');
+    });
+
+    it('waits only for pending output in joinOutput and mapOutput', async () => {
+      // Like output values: a promise that isn't output from a template is a value.
+      const promise = Promise.resolve('p');
+      assert.equal(hbs.joinOutput(['a', promise]), 'a[object Promise]');
+      assert.equal(
+        hbs.mapOutput(promise, (s) => s),
+        '[object Promise]',
+      );
+      const later = compile(create(), '{{later "x"}}')({});
+      assert.equal(await hbs.joinOutput([later, promise]), 'x[object Promise]');
+      assert.equal(await hbs.mapOutput(later, (s) => s + '!'), 'x!');
     });
   });
 
@@ -322,6 +352,20 @@ describe("asyncHelpers: 'native'", () => {
       };
       assert.throws(run(Handlebars.create()), RangeError);
       assert.throws(run(setup().handlebars), RangeError);
+    });
+
+    it('fails a partial that includes itself through a helper that passes its own data frame', async () => {
+      const hb = setup(0);
+      hb.registerHelper('own', async function (options) {
+        const data = options.data;
+        await new Promise(setImmediate);
+        return options.fn(this, { data });
+      });
+      hb.registerPartial('loop', '{{#own}}x{{> loop}}{{/own}}');
+      await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), (err) => {
+        assert.equal(err.code, 'PARTIAL_DEPTH_EXCEEDED');
+        return true;
+      });
     });
 
     it('fails a partial that includes itself through an async helper', async () => {
@@ -747,6 +791,14 @@ describe("asyncHelpers: 'native'", () => {
     // oxlint-disable-next-line unicorn/no-thenable
     const settles = { then: (resolve) => resolve('RESOLVED'), toString: () => 'S' };
 
+    it('passes them to helpers and partials unchanged when another input is pending', async () => {
+      const hb = create();
+      hb.registerHelper('describe', (value) => (value === stuck ? 'same' : 'changed'));
+      hb.handlebars.registerPartial('ctx', '{{describe this}}');
+      const source = '{{describe model (later 1)}}|{{> (later "ctx") model}}';
+      assert.equal(await compile(hb, source)({ model: stuck }), 'same|same');
+    });
+
     it('renders context values with a then method like stock Handlebars', () => {
       const source =
         '{{x}}|{{{x}}}|{{#if x}}y{{/if}}|{{kind x}}|{{> p x}}|{{#with x}}{{this}}{{/with}}';
@@ -932,6 +984,27 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(signals.length, 2);
       assert.equal(signals[0].aborted, true);
       assert.equal(signals[1].aborted, false);
+    });
+
+    it('keeps the render of abandoned work when the template is rendered again', async () => {
+      const { hb } = setup();
+      const signals = [];
+      hb.registerHelper('signal', (value, options) => {
+        signals.push(options.signal);
+        return '';
+      });
+      // The block loses the race and is abandoned while it waits for slow, so the first
+      // render resolves and its template instance can be reused by the second.
+      hb.registerHelper('race', function (options) {
+        return Promise.race([options.fn(this), delay(1, 'fallback')]);
+      });
+      const template = compile(hb, '{{#race}}{{signal (slow 1)}}{{/race}}{{#if f}}{{fail}}{{/if}}');
+      assert.equal(await template({}), 'fallback');
+      await assert.rejects(Promise.resolve(template({ f: true })), /boom/);
+      await delay(20);
+      // Only the first render's block ran its helper, with its own signal.
+      assert.equal(signals.length, 1);
+      assert.equal(signals[0].aborted, false);
     });
 
     it('gives a render its own signal when it reuses @data from a failed render', async () => {

@@ -252,8 +252,8 @@ declare namespace hbs {
      *
      * With `asyncHelpers: 'native'`, block output that contains async helpers is a
      * promise: `fn` is called once it resolves, and the result is a promise for what
-     * `fn` returns. Otherwise `fn` is called straight away, and a promise passed in is
-     * not awaited.
+     * `fn` returns. Otherwise `fn` is called straight away. Other promises passed in,
+     * ones that are not block output, are not awaited.
      *
      * @example
      * hbs.registerHelper('trimmed', function (this: any, options) {

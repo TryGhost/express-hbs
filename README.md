@@ -347,8 +347,9 @@ By default block output is always a string, so these behave exactly like the
 string operations they replace. With [native async helpers](#native-async-helpers-beta),
 block output that contains async helpers is a promise: `joinOutput` then returns
 a promise for the joined output, and `mapOutput` calls `fn` once the output has
-resolved and returns a promise for its result. Helpers written with them work
-with either engine. Both work when destructured:
+resolved and returns a promise for its result. Only block output is waited
+for: another promise passed to them is converted to a string straight away.
+Helpers written with them work with either engine. Both work when destructured:
 `const { joinOutput, mapOutput } = hbs;`.
 
 ### Native async helpers (beta)
