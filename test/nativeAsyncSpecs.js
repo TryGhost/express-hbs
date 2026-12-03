@@ -440,6 +440,24 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
+    it('counts the partials of a render a helper starts from zero', async () => {
+      const hb = setup(0);
+      hb.registerPartial('syncNode', '{{#if next}}{{> syncNode next}}{{else}}{{nested}}{{/if}}');
+      hb.registerPartial(
+        'asyncNode',
+        '[{{#if next}}{{#afterAwait}}{{> asyncNode next}}{{/afterAwait}}{{/if}}]',
+      );
+      const chain = (length) => {
+        let node = {};
+        for (let i = 1; i < length; i++) node = { next: node };
+        return node;
+      };
+      // Rendered inside 300 partials of the outer render, which it doesn't join.
+      hb.registerHelper('nested', () => compile(hb, '{{> asyncNode this}}')(chain(800)));
+      const expected = '['.repeat(800) + ']'.repeat(800);
+      assert.equal(await compile(hb, '{{> syncNode this}}')(chain(300)), expected);
+    });
+
     it('keeps both depth limits whatever @data the caller passes', async () => {
       const capped = setup(1);
       const nested = '{{#afterAwait}}{{#afterAwait}}x{{/afterAwait}}{{/afterAwait}}';
@@ -941,13 +959,18 @@ describe("asyncHelpers: 'native'", () => {
     it('keeps the helpers and signal of abandoned work when the template is rendered again', async () => {
       const { hb } = setup();
       const calls = [];
-      // The block renders after an await, but the fallback wins the race first, so the
-      // first render resolves, and the second starts, before the block runs.
+      const blocks = [];
+      let open;
+      const gate = new Promise((resolve) => (open = resolve));
+      // The block waits for the gate, so the fallback wins and both renders finish
+      // before either block runs.
       hb.registerHelper('race', function (options) {
-        const block = delay(5).then(() => options.fn(this));
-        return Promise.race([block, delay(1, 'fallback')]);
+        const block = gate.then(() => options.fn(this));
+        blocks.push(block);
+        return Promise.race([block, 'fallback']);
       });
-      const template = compile(hb, '{{#race}}{{who}}{{/race}}{{#if f}}{{fail}}{{/if}}');
+      hb.registerHelper('reject', () => Promise.reject(new Error('boom')));
+      const template = compile(hb, '{{#race}}{{who}}{{/race}}{{#if f}}{{reject}}{{/if}}');
       const withWho = (name) => ({
         helpers: {
           who: (options) => {
@@ -959,8 +982,37 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await template({}, withWho('first')), 'fallback');
       // The second render fails before its own block runs, so only the first one's does.
       await assert.rejects(Promise.resolve(template({ f: true }, withWho('second'))), /boom/);
-      await delay(20);
+      open();
+      await Promise.allSettled(blocks);
       assert.deepEqual(calls, [['first', false]]);
+    });
+
+    it('keeps the helpers of block work a helper discards when the template is rendered again', async () => {
+      const hb = create();
+      const calls = [];
+      const blocks = [];
+      let open;
+      const gate = new Promise((resolve) => (open = resolve));
+      hb.registerHelper('wait', () => gate.then(() => true));
+      // Starts its block, then returns a string without waiting for it.
+      hb.registerHelper('discard', function (options) {
+        blocks.push(options.fn(this));
+        return 'done';
+      });
+      const template = compile(hb, '{{#discard}}{{#if (wait)}}{{who}}{{/if}}{{/discard}}');
+      const withWho = (name) => ({
+        helpers: {
+          who: () => {
+            calls.push(name);
+            return name;
+          },
+        },
+      });
+      assert.equal(template({}, withWho('first')), 'done');
+      assert.equal(template({}, withWho('second')), 'done');
+      open();
+      assert.deepEqual(await Promise.all(blocks), ['first', 'second']);
+      assert.deepEqual(calls, ['first', 'second']);
     });
 
     it('gives a render its own signal when it reuses @data from a failed render', async () => {

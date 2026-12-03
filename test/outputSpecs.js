@@ -51,6 +51,21 @@ const H = require('./helpers');
         assert.equal(hb.joinOutput([]), '');
       });
 
+      it('leaves values that only look like SafeStrings alone', function () {
+        const hb = createHbs();
+        const value = {
+          toString: () => 'ok',
+          get toHTML() {
+            throw new Error('read toHTML');
+          },
+        };
+        assert.equal(hb.joinOutput([value]), 'ok');
+        assert.equal(
+          hb.mapOutput(value, (html) => html),
+          'ok',
+        );
+      });
+
       it('applies a function to output and returns its result', function () {
         const hb = createHbs();
         assert.equal(
