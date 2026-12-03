@@ -96,6 +96,10 @@ hbs.registerPromiseHelper('inferredOptions', async (_context, options) => {
   return options.notAnOption;
 });
 hbs.registerPromiseHelper('plainValue', (context) => context);
+hbs.registerPromiseHelper('withSignal', async (url: string, options) => {
+  const signal: AbortSignal | undefined = options.signal;
+  return signal?.aborted ? '' : url;
+});
 // Extra template params use the variadic overload.
 hbs.registerPromiseHelper('join', async (a: string, b: string, options: Handlebars.HelperOptions) =>
   [a, b].join(options.hash.sep),

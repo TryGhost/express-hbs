@@ -774,6 +774,100 @@ describe("asyncHelpers: 'native'", () => {
     });
   });
 
+  describe('when a render fails', () => {
+    function setup() {
+      const hb = create();
+      const calls = [];
+      hb.registerHelper('fail', async () => {
+        await delay(1);
+        throw new Error('boom');
+      });
+      hb.registerHelper('slow', (value) => delay(10, value));
+      hb.registerHelper('record', (value) => {
+        calls.push(value);
+        return '';
+      });
+      hb.registerHelper('afterAwait', async function (options) {
+        await delay(10);
+        return options.fn(this);
+      });
+      hb.registerHelper('kept', async function ({ fn }) {
+        await delay(10);
+        return fn(this);
+      });
+      hb.registerPartial('p', '{{record "partial"}}');
+      return { hb, calls };
+    }
+
+    it('starts no further work', async () => {
+      const { hb, calls } = setup();
+      const source =
+        '{{fail}}{{record (slow "argument")}}{{record x=(slow "hash")}}' +
+        '{{#afterAwait}}{{record "block"}}{{> p}}{{/afterAwait}}' +
+        '{{#kept}}{{record "kept block"}}{{/kept}}{{> p (slow 1)}}';
+      await assert.rejects(Promise.resolve(compile(hb, source)({})), /boom/);
+      await delay(30);
+      assert.deepEqual(calls, []);
+    });
+
+    it('aborts the signal helpers get, with the error', async () => {
+      const { hb } = setup();
+      const signals = [];
+      hb.registerHelper('signal', (options) => {
+        signals.push(options.signal);
+        return '';
+      });
+      const template = compile(hb, '{{signal}}{{#afterAwait}}{{signal}}{{/afterAwait}}{{fail}}');
+      await assert.rejects(Promise.resolve(template({})), (err) => {
+        assert.equal(signals.length, 1);
+        assert.ok(signals[0] instanceof AbortSignal);
+        assert.ok(signals[0].aborted);
+        assert.equal(signals[0].reason, err);
+        return true;
+      });
+    });
+
+    it('gives helpers one signal per render, shared with its partials', async () => {
+      const { hb } = setup();
+      const signals = [];
+      hb.registerHelper('signal', (options) => {
+        signals.push(options.signal);
+        return '';
+      });
+      hb.registerPartial('signalPartial', '{{signal}}');
+      // A template a helper renders with options.data belongs to the same render.
+      hb.registerHelper('nested', (options) =>
+        hb.handlebars.compile('{{signal}}')({}, { data: options.data }),
+      );
+      const template = compile(
+        hb,
+        '{{signal}}{{> signalPartial}}{{#afterAwait}}{{signal}}{{/afterAwait}}{{nested}}',
+      );
+      await template({});
+      assert.equal(signals.length, 4);
+      assert.ok(signals.every((signal) => signal === signals[0]));
+      assert.equal(signals[0].aborted, false);
+      await template({});
+      assert.notEqual(signals[4], signals[0]);
+    });
+
+    it('does not abort when a block helper catches the error', async () => {
+      const { hb } = setup();
+      let signal;
+      hb.registerHelper('attempt', async function (options) {
+        signal = options.signal;
+        try {
+          return await options.fn(this);
+        } catch {
+          return 'fallback';
+        }
+      });
+      const source = '{{#attempt}}{{fail}}{{/attempt}}|{{later "after"}}';
+      assert.equal(await compile(hb, source)({}), 'fallback|after');
+      assert.equal(signal.aborted, false);
+    });
+  });
+
   describe('helpers that keep options.fn before awaiting', () => {
     // Takes options.fn before its first await, as a destructuring helper does.
     function registerKept(hb) {

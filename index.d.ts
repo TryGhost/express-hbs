@@ -144,6 +144,19 @@ declare namespace hbs {
     (filename: string, source: string | null, options: RenderOptions, cb: RenderCallback): void;
   }
 
+  /**
+   * The options helpers receive: Handlebars' `HelperOptions`, plus `signal` with
+   * `asyncHelpers: 'native'`.
+   */
+  type HelperOptions = Handlebars.HelperOptions & {
+    /**
+     * With `asyncHelpers: 'native'`, an `AbortSignal` that aborts, with the error, when
+     * the render fails. Pass it to work the helper starts, e.g.
+     * `fetch(url, { signal: options.signal })`. `undefined` in legacy mode.
+     */
+    signal?: AbortSignal;
+  };
+
   type AsyncHelperCallback = (result: any) => void;
 
   type AsyncHelper = (this: any, context: any, cb: AsyncHelperCallback) => void;
@@ -151,7 +164,7 @@ declare namespace hbs {
   type AsyncHelperWithOptions = (
     this: any,
     context: any,
-    options: Handlebars.HelperOptions,
+    options: HelperOptions,
     cb: AsyncHelperCallback,
   ) => void;
 
@@ -159,7 +172,7 @@ declare namespace hbs {
    * Promise helper. Handlebars passes `(...params, options)`; this type covers
    * the common one-param form so TypeScript can infer every parameter.
    */
-  type PromiseHelper = (this: any, context: any, options: Handlebars.HelperOptions) => unknown;
+  type PromiseHelper = (this: any, context: any, options: HelperOptions) => unknown;
 
   /**
    * Block output, such as the result of `options.fn()`. With

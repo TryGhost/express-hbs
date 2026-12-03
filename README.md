@@ -382,6 +382,21 @@ What changes:
   resolved value, so `{{#if (enabled)}}` and `{{upper (readFile 'a')}}` work.
 - Async helpers run concurrently: a helper starts as soon as its arguments are
   ready, without waiting for the helpers before it.
+- When a render fails, work in it that has not started yet does not start:
+  helpers waiting for their arguments, blocks that async helpers render later,
+  and partials waiting for their name or context. Helpers get the render's
+  `AbortSignal` as `options.signal`. It aborts, with the error as its `reason`,
+  when the render fails, so a helper can cancel work it has started:
+
+  ```js
+  engine.registerHelper('post', async function (id, options) {
+    return db.posts.find(id, { signal: options.signal });
+  });
+  ```
+
+  A block helper that catches an error from its block, and renders something
+  else, does not fail the render, so the signal is not aborted. A template that
+  a helper renders with `{ data: options.data }` shares the render's signal.
 - A template with no async helpers renders synchronously; the compiled template
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
