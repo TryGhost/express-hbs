@@ -174,6 +174,16 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(hb, source)({ name: 'n' }), '[Y|n][Y|n]');
     });
 
+    it('keeps inline partials in scope for a partial block that an async helper renders', async () => {
+      const hb = create();
+      hb.registerPartial('card', '[{{#if (later true)}}{{> @partial-block}}{{/if}}]');
+      // The block is passed on through a second partial before it renders.
+      hb.registerPartial('outer', '({{#> card}}{{> @partial-block}}{{/card}})');
+      const source =
+        '{{#*inline "y"}}Y{{/inline}}{{#> card this}}{{> y}}{{/card}}{{#> outer}}{{> y}}{{/outer}}';
+      assert.equal(await compile(hb, source)({}), '[Y]([Y])');
+    });
+
     it('waits for a promised dynamic partial name and promised partial hash values', async () => {
       const hb = create();
       hb.registerPartial('card', '{{post.title}}|{{kind}}');
