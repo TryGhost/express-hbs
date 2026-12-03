@@ -369,6 +369,10 @@ engine.registerHelper('post', async function (id) {
 {{#if (post 2)}}...{{/if}}
 ```
 
+In TypeScript, create the instance with `hbs.create<'native'>()`. The default
+instance and `hbs.create()` are typed for legacy mode, so passing
+`asyncHelpers: 'native'` to them is a type error.
+
 What changes:
 
 - Any helper may return a promise, including ones registered with
@@ -382,12 +386,17 @@ What changes:
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
 - Partials wait for a promised name, context or hash value.
+- Only values from helpers are waited for. A value in the template's context that
+  has a `then` method, such as a promise, renders as it would with stock
+  Handlebars. Resolve promises before rendering, or return them from a helper.
 - `maxAsyncDepth` works as before. Templates are always compiled with `@data`,
   even when a custom `onCompile` passes `data: false`, because the depth is
   tracked there.
-- Partials nested more than 128 levels deep, usually a partial that includes
-  itself, fail the render with an error whose `code` is `PARTIAL_DEPTH_EXCEEDED`
-  instead of overflowing the stack.
+- A partial that includes itself overflows the stack, as with stock Handlebars.
+  When it includes itself through async helpers or a promised partial name or
+  context, the stack never overflows, so the render fails once partials are nested
+  more than 1024 levels deep, with an error whose `code` is
+  `PARTIAL_DEPTH_EXCEEDED`.
 - An async block helper that renders its block after an `await` sees `@index`,
   `@first` and other `@data` values as they were when it was called, even inside
   `each` or other helpers that reuse one data frame for every item.
@@ -403,6 +412,9 @@ What block helpers need to do differently:
   fails the render with an error that says so, and calling a string method on
   it fails the render with a `TypeError`. Neither happens when the block contains no async
   helpers, so test block helpers with an async helper inside their block.
+- For the same reason, don't test block output directly: pending output is always
+  truthy and never equal to a string, so `out ? a : b` or `out === ''` gives the
+  wrong answer without an error. Use `mapOutput`, or await it in an `async` helper.
 - A block helper registered with `registerAsyncHelper` calls `options.fn()` in
   its own callback, outside the render. If that code throws, the exception is
   uncaught rather than failing the render. Prefer promise helpers for block
@@ -432,6 +444,9 @@ Limitations:
   not seen elsewhere.
 - Templates must be compiled with native mode installed. A template precompiled by
   stock Handlebars renders `[object Promise]` where an async helper's value goes.
+- Async helpers run concurrently, so side effects can happen in a different order
+  than in the template. For example, `{{#contentFor}}` blocks inside async block
+  helpers are added in the order they render, not the order they appear in.
 
 
 ## i18n support

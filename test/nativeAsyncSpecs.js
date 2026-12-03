@@ -307,57 +307,70 @@ describe("asyncHelpers: 'native'", () => {
     function setup(maxAsyncDepth) {
       const hb = hbs.create();
       hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth });
+      // setImmediate rather than a timer: some tests nest it a thousand levels deep.
       hb.registerHelper('afterAwait', async function (options) {
-        await delay(0);
+        await new Promise(setImmediate);
         return options.fn(this);
       });
       return hb;
     }
 
-    it('fails a partial that includes itself instead of overflowing the stack', async () => {
-      const hb = setup();
-      hb.registerPartial('loop', 'x{{> loop}}');
+    it('lets a partial that includes itself overflow the stack, like stock Handlebars', () => {
+      const run = (env) => {
+        env.registerPartial('loop', 'x{{> loop}}');
+        return () => env.compile('{{> loop}}')({});
+      };
+      assert.throws(run(Handlebars.create()), RangeError);
+      assert.throws(run(setup().handlebars), RangeError);
+    });
+
+    it('fails a partial that includes itself through an async helper', async () => {
+      const hb = setup(0);
+      hb.registerPartial('loop', '{{#afterAwait}}x{{> loop}}{{/afterAwait}}');
       await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), (err) => {
         assert.equal(err.code, 'PARTIAL_DEPTH_EXCEEDED');
-        assert.match(err.message, /more than 128 levels deep at "loop"/);
+        assert.match(err.message, /more than 1024 levels deep at "loop"/);
         return true;
       });
     });
 
-    it('fails a partial that includes itself through an async helper with no async cap', async () => {
-      const hb = setup(0);
-      hb.registerPartial('loop', '{{#afterAwait}}x{{> loop}}{{/afterAwait}}');
-      await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {
-        code: 'PARTIAL_DEPTH_EXCEEDED',
-      });
-    });
-
     it('fails a partial that includes itself through an async helper that renders its block before awaiting', async () => {
+      // The block renders on the same stack, which overflows, as with stock Handlebars.
       for (const maxAsyncDepth of [1, 0]) {
         const hb = setup(maxAsyncDepth);
         hb.registerHelper('eager', async function (options) {
           return await options.fn(this);
         });
         hb.registerPartial('loop', 'x{{#eager}}{{> loop}}{{/eager}}');
-        await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {
-          code: 'PARTIAL_DEPTH_EXCEEDED',
-        });
+        await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), RangeError);
       }
     });
 
-    it('renders partials nested to the limit, with and without async helpers', async () => {
+    it('renders partials nested as deep as stock Handlebars without async helpers', () => {
+      const node = '[{{#if next}}{{> node next}}{{/if}}]';
+      let chain = {};
+      for (let i = 1; i < 300; i++) chain = { next: chain };
+      const stock = Handlebars.create();
+      stock.registerPartial('node', node);
       const hb = setup(0);
-      hb.registerPartial('node', '[{{#if next}}{{> node next}}{{/if}}]');
+      hb.registerPartial('node', node);
+      const expected = stock.compile('{{> node this}}')(chain);
+      assert.equal(expected, '['.repeat(300) + ']'.repeat(300));
+      // A string, not a promise.
+      assert.equal(compile(hb, '{{> node this}}')(chain), expected);
+    });
+
+    it('renders partials nested through async helpers to the limit', async () => {
+      const hb = setup(0);
       hb.registerPartial(
         'asyncNode',
         '[{{#if next}}{{#afterAwait}}{{> asyncNode next}}{{/afterAwait}}{{/if}}]',
       );
       let chain = {};
-      for (let i = 1; i < 128; i++) chain = { next: chain };
-      const expected = '['.repeat(128) + ']'.repeat(128);
-      assert.equal(compile(hb, '{{> node this}}')(chain), expected);
+      for (let i = 1; i < 1024; i++) chain = { next: chain };
+      const expected = '['.repeat(1024) + ']'.repeat(1024);
       assert.equal(await compile(hb, '{{> asyncNode this}}')(chain), expected);
-      await assert.rejects(Promise.resolve(compile(hb, '{{> node this}}')({ next: chain })), {
+      await assert.rejects(Promise.resolve(compile(hb, '{{> asyncNode this}}')({ next: chain })), {
         code: 'PARTIAL_DEPTH_EXCEEDED',
       });
     });
@@ -370,7 +383,7 @@ describe("asyncHelpers: 'native'", () => {
         code: asyncCompiler.DEPTH_CODE,
       });
       const uncapped = setup(0);
-      uncapped.registerPartial('loop', 'x{{> loop}}');
+      uncapped.registerPartial('loop', '{{#afterAwait}}x{{> loop}}{{/afterAwait}}');
       await assert.rejects(Promise.resolve(compile(uncapped, '{{> loop}}')({}, { data })), {
         code: 'PARTIAL_DEPTH_EXCEEDED',
       });
@@ -412,8 +425,13 @@ describe("asyncHelpers: 'native'", () => {
     });
 
     it('reports the error through the render callback', (done) => {
-      const hb = setup();
-      hb.registerPartial('loop', 'x{{> loop}}');
+      const hb = setup(0);
+      // Through an async partial context, which the async helper cap doesn't count.
+      hb.registerHelper(
+        'immediate',
+        (value) => new Promise((resolve) => setImmediate(resolve, value)),
+      );
+      hb.registerPartial('loop', 'x{{> loop (immediate this)}}');
       render(hb, 'loop.hbs', {}, (err) => {
         assert.equal(err && err.code, 'PARTIAL_DEPTH_EXCEEDED');
         done();
@@ -717,6 +735,86 @@ describe("asyncHelpers: 'native'", () => {
         /boom/,
       );
       assert.ok(closed);
+    });
+  });
+
+  describe('values that are not from helpers', () => {
+    // A value with a `then` method that never settles, and one that does.
+    // oxlint-disable-next-line unicorn/no-thenable
+    const stuck = { then() {}, toString: () => 'T' };
+    // oxlint-disable-next-line unicorn/no-thenable
+    const settles = { then: (resolve) => resolve('RESOLVED'), toString: () => 'S' };
+
+    it('renders context values with a then method like stock Handlebars', () => {
+      const source =
+        '{{x}}|{{{x}}}|{{#if x}}y{{/if}}|{{kind x}}|{{> p x}}|{{#with x}}{{this}}{{/with}}';
+      const run = (env, x) => {
+        env.registerHelper('kind', (value) => typeof value);
+        env.registerPartial('p', '<{{this}}>');
+        return env.compile(source)({ x });
+      };
+      for (const x of [stuck, settles]) {
+        // Strings, not promises.
+        assert.equal(run(create().handlebars, x), run(Handlebars.create(), x));
+      }
+    });
+
+    it('converts output values like stock Handlebars', async () => {
+      // `buffer += value` prefers valueOf.
+      const value = { valueOf: () => 1, toString: () => 'S' };
+      const source = '{{{v}}}|{{v}}|{{#block}}{{{v}}}{{/block}}';
+      const run = (env, v) => {
+        env.registerHelper('v', v);
+        env.registerHelper('block', (options) => options.fn());
+        return env.compile(source)({});
+      };
+      const expected = run(Handlebars.create(), () => value);
+      assert.equal(expected, '1|1|1');
+      assert.equal(await run(create().handlebars, () => delay(1, value)), expected);
+    });
+  });
+
+  describe('helpers that keep options.fn before awaiting', () => {
+    // Takes options.fn before its first await, as a destructuring helper does.
+    function registerKept(hb) {
+      hb.registerHelper('kept', async function ({ fn }) {
+        await delay(1);
+        return fn(this);
+      });
+    }
+
+    it('keeps inline partials in scope', async () => {
+      const hb = create();
+      registerKept(hb);
+      const source = '{{#*inline "x"}}IN{{/inline}}{{#kept}}[{{> x}}]{{/kept}}';
+      assert.equal(await compile(hb, source)({}), '[IN]');
+    });
+
+    it('gets a copy of @data', async () => {
+      const hb = create();
+      registerKept(hb);
+      // Reuses one frame across iterations, like Handlebars' own each.
+      hb.registerHelper('loop', (items, options) => {
+        const data = hb.handlebars.createFrame(options.data);
+        return hb.joinOutput(
+          items.map((item, i) => {
+            data.index = i;
+            return options.fn(item, { data });
+          }),
+        );
+      });
+      const source = '{{#loop items}}{{#kept}}{{@index}}{{/kept}}{{/loop}}';
+      assert.equal(await compile(hb, source)({ items: [1, 2, 3] }), '012');
+    });
+
+    it('stops at maxAsyncDepth', async () => {
+      const hb = hbs.create();
+      hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth: 8 });
+      registerKept(hb);
+      hb.registerPartial('loop', '{{#kept}}x{{> loop}}{{/kept}}');
+      await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {
+        code: asyncCompiler.DEPTH_CODE,
+      });
     });
   });
 
