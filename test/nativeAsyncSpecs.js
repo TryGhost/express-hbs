@@ -987,32 +987,50 @@ describe("asyncHelpers: 'native'", () => {
       assert.deepEqual(calls, [['first', false]]);
     });
 
-    it('keeps the helpers of block work a helper discards when the template is rendered again', async () => {
-      const hb = create();
-      const calls = [];
-      const blocks = [];
-      let open;
-      const gate = new Promise((resolve) => (open = resolve));
-      hb.registerHelper('wait', () => gate.then(() => true));
-      // Starts its block, then returns a string without waiting for it.
-      hb.registerHelper('discard', function (options) {
-        blocks.push(options.fn(this));
-        return 'done';
-      });
-      const template = compile(hb, '{{#discard}}{{#if (wait)}}{{who}}{{/if}}{{/discard}}');
-      const withWho = (name) => ({
-        helpers: {
-          who: () => {
-            calls.push(name);
-            return name;
+    // [where the discarded work waits, how the template registers it]
+    [
+      ['in a block', () => {}],
+      [
+        'in a function partial',
+        (hb, gate) =>
+          hb.handlebars.registerPartial('fn', (context, options) =>
+            gate.then(() => options.fn(context)),
+          ),
+      ],
+      [
+        'in a template partial',
+        (hb) => hb.registerPartial('fn', '{{#if (wait)}}{{> @partial-block}}{{/if}}'),
+      ],
+    ].forEach(([where, register], i) => {
+      it(`keeps the helpers of work a helper discards ${where} when the template is rendered again`, async () => {
+        const hb = create();
+        const calls = [];
+        const blocks = [];
+        let open;
+        const gate = new Promise((resolve) => (open = resolve));
+        hb.registerHelper('wait', () => gate.then(() => true));
+        // Starts its block, then returns a string without waiting for it.
+        hb.registerHelper('discard', function (options) {
+          blocks.push(options.fn(this));
+          return 'done';
+        });
+        register(hb, gate);
+        const inner = i === 0 ? '{{#if (wait)}}{{who}}{{/if}}' : '{{#> fn}}{{who}}{{/fn}}';
+        const template = compile(hb, `{{#discard}}${inner}{{/discard}}`);
+        const withWho = (name) => ({
+          helpers: {
+            who: () => {
+              calls.push(name);
+              return name;
+            },
           },
-        },
+        });
+        assert.equal(template({}, withWho('first')), 'done');
+        assert.equal(template({}, withWho('second')), 'done');
+        open();
+        assert.deepEqual(await Promise.all(blocks), ['first', 'second']);
+        assert.deepEqual(calls, ['first', 'second']);
       });
-      assert.equal(template({}, withWho('first')), 'done');
-      assert.equal(template({}, withWho('second')), 'done');
-      open();
-      assert.deepEqual(await Promise.all(blocks), ['first', 'second']);
-      assert.deepEqual(calls, ['first', 'second']);
     });
 
     it('gives a render its own signal when it reuses @data from a failed render', async () => {
