@@ -217,6 +217,31 @@ describe("asyncHelpers: 'native'", function () {
       });
     });
 
+    it('keeps an own __proto__ key in a frozen @data frame as a plain property', function () {
+      var hb = create();
+      hb.registerHelper('withFrame', function (options) {
+        // JSON.parse creates an own "__proto__" property instead of setting the prototype.
+        var data = JSON.parse('{"__proto__": {"injected": "polluted"}}');
+        return options.fn(this, { data: data });
+      });
+      hb.registerHelper('inspectFrame', function (value, options) {
+        var data = options.data;
+        return [
+          Object.getPrototypeOf(data) === Object.prototype,
+          Object.prototype.hasOwnProperty.call(data, '__proto__'),
+          String(data.injected),
+        ].join('|');
+      });
+      // The promised argument makes runtime.call snapshot the frame before invoking.
+      var source = '{{#withFrame}}{{inspectFrame (later 1)}}{{/withFrame}}';
+      return compile(
+        hb,
+        source,
+      )({}).then(function (html) {
+        assert.equal(html, 'true|true|undefined');
+      });
+    });
+
     it('fails the render when a block helper concatenates async block output', function (done) {
       var hb = create();
       hb.registerHelper('concat', function (times, options) {
