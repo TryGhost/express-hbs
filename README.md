@@ -365,7 +365,12 @@ What changes:
 - A template with no async helpers renders synchronously; the compiled template
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
-- `maxAsyncDepth` works as before.
+- `maxAsyncDepth` works as before. It applies to the whole Handlebars environment,
+  so instances that share one through the `handlebars` option must use the same
+  value; a different value throws.
+- An async block helper that renders its block after an `await` sees `@index`,
+  `@first` and other `@data` values as they were when it was called, even inside
+  `each` or other helpers that reuse one data frame for every item.
 
 What block helpers need to do differently:
 

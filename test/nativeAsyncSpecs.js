@@ -45,6 +45,21 @@ describe("asyncHelpers: 'native'", () => {
       hbs.create().express4({ asyncHelpers: 'legacy' });
     });
 
+    it('rejects conflicting maxAsyncDepth values for one Handlebars environment', () => {
+      const env = Handlebars.create();
+      const first = hbs.create();
+      first.express4({ handlebars: env, asyncHelpers: 'native', maxAsyncDepth: 5 });
+      // The instance that set the cap can change it.
+      first.express4({ handlebars: env, asyncHelpers: 'native', maxAsyncDepth: 6 });
+      // Another instance can share the environment if it uses the same cap...
+      hbs.create().express4({ handlebars: env, asyncHelpers: 'native', maxAsyncDepth: 6 });
+      // ...but not replace it.
+      assert.throws(
+        () => hbs.create().express4({ handlebars: env, asyncHelpers: 'native' }),
+        /maxAsyncDepth 32 conflicts with 6/,
+      );
+    });
+
     it('sets up a Handlebars environment passed as the handlebars option', async () => {
       const env = Handlebars.create();
       const hb = hbs.create();
@@ -157,6 +172,38 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(hb, source)({ items: [1, 2, 3] }), '012');
     });
 
+    // An async block helper renders its block after `await`, when the loop around it has
+    // moved its shared frame on to the last item.
+    function registerAfterAwait(hb) {
+      hb.registerHelper('afterAwait', async function (options) {
+        await delay(1);
+        return options.fn(this);
+      });
+    }
+
+    it('gives async block helpers inside each the @data of their own item', async () => {
+      const hb = create();
+      registerAfterAwait(hb);
+      const source =
+        '{{#each items}}{{#afterAwait}}{{@index}}{{#if @first}}^{{/if}}{{#if @last}}${{/if}};{{/afterAwait}}{{/each}}';
+      assert.equal(await compile(hb, source)({ items: ['a', 'b', 'c'] }), '0^;1;2$;');
+    });
+
+    it('freezes @data for async block helpers inside a loop that reuses one frame', async () => {
+      const hb = create();
+      registerAfterAwait(hb);
+      hb.registerHelper('loop', (items, options) => {
+        const data = hb.handlebars.createFrame(options.data);
+        const parts = items.map((item, i) => {
+          data.index = i;
+          return options.fn(item, { data });
+        });
+        return hb.joinOutput(parts);
+      });
+      const source = '{{#loop items}}{{#afterAwait}}{{@index}}{{/afterAwait}}{{/loop}}';
+      assert.equal(await compile(hb, source)({ items: [1, 2, 3] }), '012');
+    });
+
     it('keeps an own __proto__ key in a frozen @data frame as a plain property', async () => {
       const hb = create();
       // Regular function: Handlebars calls helpers with the template context as `this`.
@@ -220,23 +267,29 @@ describe("asyncHelpers: 'native'", () => {
   });
 
   describe('render callback', () => {
+    let restoreUncaught = null;
+    // Also restores Mocha's listeners when the test times out before restoring them.
+    afterEach(() => restoreUncaught && restoreUncaught());
+
     // Mocha reports uncaught exceptions as failures; take them over for this test.
     it('lets an exception thrown by the callback surface instead of swallowing it', (done) => {
       const mochaListeners = process.listeners('uncaughtException');
       process.removeAllListeners('uncaughtException');
-      const restore = () => {
-        process.removeAllListeners('uncaughtException');
-        for (const listener of mochaListeners) process.on('uncaughtException', listener);
-      };
-      process.once('uncaughtException', (err) => {
-        restore();
+      const onUncaught = (err) => {
+        restoreUncaught();
         try {
           assert.equal(err.message, 'from callback');
         } catch (e) {
           return done(e);
         }
         done();
-      });
+      };
+      restoreUncaught = () => {
+        restoreUncaught = null;
+        process.removeListener('uncaughtException', onUncaught);
+        for (const listener of mochaListeners) process.on('uncaughtException', listener);
+      };
+      process.once('uncaughtException', onUncaught);
       render(create(), 'index.hbs', { items: ['a'] }, () => {
         throw new Error('from callback');
       });

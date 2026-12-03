@@ -418,6 +418,7 @@ function requestAll(app, users, cb) {
       }
 
       // Mocha fails the run on unhandled rejections; take them over while a test checks for them.
+      let restoreUnhandled = null;
       function captureUnhandled() {
         const unhandled = [];
         function onUnhandled(reason) {
@@ -426,16 +427,18 @@ function requestAll(app, users, cb) {
         const mochaListeners = process.listeners('unhandledRejection');
         process.removeAllListeners('unhandledRejection');
         process.on('unhandledRejection', onUnhandled);
-        return {
-          unhandled: unhandled,
-          restore: () => {
-            process.removeListener('unhandledRejection', onUnhandled);
-            mochaListeners.forEach((listener) => {
-              process.on('unhandledRejection', listener);
-            });
-          },
+        restoreUnhandled = () => {
+          restoreUnhandled = null;
+          process.removeListener('unhandledRejection', onUnhandled);
+          mochaListeners.forEach((listener) => {
+            process.on('unhandledRejection', listener);
+          });
         };
+        return { unhandled, restore: () => restoreUnhandled && restoreUnhandled() };
       }
+
+      // Also restores Mocha's listeners when a test times out before restoring them.
+      afterEach(() => restoreUnhandled && restoreUnhandled());
 
       function chain(depth) {
         let node = null;
