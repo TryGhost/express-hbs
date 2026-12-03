@@ -26,6 +26,10 @@ describe("asyncHelpers: 'native'", () => {
   }
 
   describe('configuration', () => {
+    it('lets Handlebars report an invalid precompiled template', () => {
+      assert.throws(() => create().handlebars.template({}), /Unknown template object: object/);
+    });
+
     it("defaults to 'legacy' and rejects unknown values", () => {
       const hb = hbs.create();
       hb.express4();
@@ -399,6 +403,26 @@ describe("asyncHelpers: 'native'", () => {
   });
 
   describe('each', () => {
+    it('gives async helpers the @data of their own item', async () => {
+      const hb = create();
+      // Keeps a reference to the frame before awaiting.
+      hb.registerHelper('asyncIndex', async (options) => {
+        const { data } = options;
+        await delay(1);
+        return `${data.index}${data.first ? 'f' : ''}${data.last ? 'l' : ''}`;
+      });
+      // Returns a promise without being an async function, reading the frame later.
+      hb.registerHelper('laterKey', (options) => delay(1).then(() => options.data.key));
+      const source = '{{#each items}}{{asyncIndex}}:{{laterKey}};{{/each}}';
+      assert.equal(await compile(hb, source)({ items: { a: 1, b: 2, c: 3 } }), '0f:a;1:b;2l:c;');
+    });
+
+    it('needs an argument, like the built-in each', () => {
+      assert.throws(() => compile(create(), '{{#each}}x{{/each}}')({}), {
+        message: 'Must pass iterator to #each',
+      });
+    });
+
     const source =
       '{{#each items}}{{@key}}={{later this}}{{#if @first}}^{{/if}}{{#if @last}}${{/if}};{{else}}empty{{/each}}';
 
