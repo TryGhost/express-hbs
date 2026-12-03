@@ -994,7 +994,7 @@ describe("asyncHelpers: 'native'", () => {
         return '';
       });
       // The block loses the race and is abandoned while it waits for slow, so the first
-      // render resolves and its template instance can be reused by the second.
+      // render resolves, and the second starts, before the block's helper runs.
       hb.registerHelper('race', function (options) {
         return Promise.race([options.fn(this), delay(1, 'fallback')]);
       });
@@ -1005,6 +1005,30 @@ describe("asyncHelpers: 'native'", () => {
       // Only the first render's block ran its helper, with its own signal.
       assert.equal(signals.length, 1);
       assert.equal(signals[0].aborted, false);
+    });
+
+    it('keeps the helpers of abandoned work when the template is rendered again', async () => {
+      const { hb } = setup();
+      const calls = [];
+      // The block renders after an await, but the fallback wins the race first, so the
+      // first render resolves while its block has yet to run.
+      hb.registerHelper('race', function (options) {
+        const block = delay(5).then(() => options.fn(this));
+        return Promise.race([block, delay(1, 'fallback')]);
+      });
+      const template = compile(hb, '{{#race}}{{who}}{{/race}}');
+      const withWho = (name) => ({
+        helpers: {
+          who: () => {
+            calls.push(name);
+            return name;
+          },
+        },
+      });
+      assert.equal(await template({}, withWho('first')), 'fallback');
+      assert.equal(await template({}, withWho('second')), 'fallback');
+      await delay(20);
+      assert.deepEqual(calls.sort(), ['first', 'second']);
     });
 
     it('gives a render its own signal when it reuses @data from a failed render', async () => {
