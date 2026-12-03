@@ -319,6 +319,35 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
+    it('keeps both depth limits whatever @data the caller passes', async () => {
+      const capped = setup(1);
+      const nested = '{{#afterAwait}}{{#afterAwait}}x{{/afterAwait}}{{/afterAwait}}';
+      const data = { _asyncDepth: -10, _partialDepth: -1000 };
+      await assert.rejects(Promise.resolve(compile(capped, nested)({}, { data })), {
+        code: asyncCompiler.DEPTH_CODE,
+      });
+      const uncapped = setup(0);
+      uncapped.registerPartial('loop', 'x{{> loop}}');
+      await assert.rejects(Promise.resolve(compile(uncapped, '{{> loop}}')({}, { data })), {
+        code: 'PARTIAL_DEPTH_EXCEEDED',
+      });
+    });
+
+    it('counts async depth through frames that each and partials create', async () => {
+      // Three levels: the outer helper, then two inside a partial inside each.
+      const render = (maxAsyncDepth) => {
+        const hb = setup(maxAsyncDepth);
+        hb.registerPartial(
+          'inner',
+          '{{#afterAwait}}{{#afterAwait}}x{{/afterAwait}}{{/afterAwait}}',
+        );
+        const source = '{{#afterAwait}}{{#each items}}{{> inner}}{{/each}}{{/afterAwait}}';
+        return Promise.resolve(compile(hb, source)({ items: [1] }));
+      };
+      await assert.rejects(render(2), { code: asyncCompiler.DEPTH_CODE });
+      assert.equal(await render(3), 'x');
+    });
+
     it('keeps both depth limits for templates compiled with data: false', async () => {
       const noData = (hb, source) => hb.handlebars.compile(source, { data: false });
 
