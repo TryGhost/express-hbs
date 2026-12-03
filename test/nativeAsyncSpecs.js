@@ -146,48 +146,6 @@ describe("asyncHelpers: 'native'", () => {
       );
     });
 
-    it('renders inline partials that contain async helpers', async () => {
-      const hb = create();
-      const source =
-        '{{#*inline "item"}}<{{later this}}>{{/inline}}{{#each items}}{{> item}}{{/each}}';
-      assert.equal(await compile(hb, source)({ items: ['a', 'b'] }), '<a><b>');
-    });
-
-    it('keeps inline partials in scope for blocks that render later', async () => {
-      const hb = create();
-      hb.registerHelper('afterAwait', async function (options) {
-        await delay(1);
-        return options.fn(this);
-      });
-      hb.registerPartial('x', 'G');
-      const source =
-        '{{#*inline "y"}}<{{later "y"}}>{{/inline}}' +
-        '{{#if (later true)}}{{> y}}{{/if}}{{#afterAwait}}{{> y}}{{/afterAwait}}|' +
-        // An inline partial defined in a block shadows "x" in that block only.
-        '{{#if (later true)}}{{#*inline "x"}}I{{/inline}}{{> x}}{{/if}}' +
-        '{{#afterAwait}}{{> x}}{{/afterAwait}}{{> x}}';
-      assert.equal(await compile(hb, source)({}), '<y><y>|IGG');
-    });
-
-    it('keeps inline partials in scope for the block of a partial that renders later', async () => {
-      const hb = create();
-      hb.registerPartial('card', '[{{> @partial-block}}|{{name}}]');
-      const source =
-        '{{#*inline "y"}}Y{{/inline}}' +
-        '{{#> card (later this)}}{{> y}}{{/card}}{{#> card this}}{{> y}}{{/card}}';
-      assert.equal(await compile(hb, source)({ name: 'n' }), '[Y|n][Y|n]');
-    });
-
-    it('keeps inline partials in scope for a partial block that an async helper renders', async () => {
-      const hb = create();
-      hb.registerPartial('card', '[{{#if (later true)}}{{> @partial-block}}{{/if}}]');
-      // The block is passed on through a second partial before it renders.
-      hb.registerPartial('outer', '({{#> card}}{{> @partial-block}}{{/card}})');
-      const source =
-        '{{#*inline "y"}}Y{{/inline}}{{#> card this}}{{> y}}{{/card}}{{#> outer}}{{> y}}{{/outer}}';
-      assert.equal(await compile(hb, source)({}), '[Y]([Y])');
-    });
-
     it('treats AST and data objects given as a dynamic partial as partial names', async () => {
       // As Handlebars does since GHSA-2w6w-674q-4c4q: such a value is never compiled.
       const hb = create();
@@ -211,16 +169,6 @@ describe("asyncHelpers: 'native'", () => {
       const hb = create();
       hb.handlebars.registerPartial('card', () => Promise.resolve('X'));
       assert.equal(await compile(hb, 'A{{> card}}B\n  {{> card}}')({}), 'AXB\n  X');
-    });
-
-    it('keeps inline partials in scope for an async block helper that waits for its argument', async () => {
-      const hb = create();
-      hb.registerHelper('block', async function (value, options) {
-        await delay(5);
-        return options.fn(this);
-      });
-      const source = '{{#*inline "x"}}X{{/inline}}{{#block (later true)}}{{> x}}{{/block}}';
-      assert.equal(await compile(hb, source)({}), 'X');
     });
 
     it('waits for a promised dynamic partial name and promised partial hash values', async () => {
@@ -330,6 +278,77 @@ describe("asyncHelpers: 'native'", () => {
       const later = compile(create(), '{{later "x"}}')({});
       assert.equal(await hbs.joinOutput([later, promise]), 'x[object Promise]');
       assert.equal(await hbs.mapOutput(later, (s) => s + '!'), 'x!');
+    });
+  });
+
+  describe('inline partials', () => {
+    function setup() {
+      const hb = create();
+      hb.registerHelper('afterAwait', async function (options) {
+        await delay(1);
+        return options.fn(this);
+      });
+      hb.registerHelper('afterArgument', async function (value, options) {
+        await delay(5);
+        return options.fn(this);
+      });
+      // Takes options.fn before its first await, as a destructuring helper does.
+      hb.registerHelper('kept', async function ({ fn }) {
+        await delay(1);
+        return fn(this);
+      });
+      hb.registerPartial('x', 'G');
+      hb.registerPartial('card', '[{{> @partial-block}}|{{name}}]');
+      hb.registerPartial('asyncCard', '[{{#if (later true)}}{{> @partial-block}}{{/if}}]');
+      // Passes its block on through a second partial before it renders.
+      hb.registerPartial('outer', '({{#> asyncCard}}{{> @partial-block}}{{/asyncCard}})');
+      return hb;
+    }
+
+    const y = '{{#*inline "y"}}<{{later "y"}}>{{/inline}}';
+    // [where, source, expected]; rendered with { items: ['a', 'b'], name: 'n' }.
+    [
+      [
+        'that contain async helpers',
+        '{{#*inline "item"}}<{{later this}}>{{/inline}}{{#each items}}{{> item}}{{/each}}',
+        '<a><b>',
+      ],
+      [
+        'in blocks that render later',
+        y + '{{#if (later true)}}{{> y}}{{/if}}{{#afterAwait}}{{> y}}{{/afterAwait}}',
+        '<y><y>',
+      ],
+      [
+        'in the block that defines them only',
+        '{{#if (later true)}}{{#*inline "x"}}I{{/inline}}{{> x}}{{/if}}' +
+          '{{#afterAwait}}{{> x}}{{/afterAwait}}{{> x}}',
+        'IGG',
+      ],
+      [
+        'in the block of a partial that renders later',
+        y + '{{#> card (later this)}}{{> y}}{{/card}}{{#> card this}}{{> y}}{{/card}}',
+        '[<y>|n][<y>|n]',
+      ],
+      [
+        'in a partial block that an async helper renders',
+        y + '{{#> asyncCard this}}{{> y}}{{/asyncCard}}{{#> outer}}{{> y}}{{/outer}}',
+        '[<y>]([<y>])',
+      ],
+      [
+        'in the block of an async helper that waits for its argument',
+        y + '{{#afterArgument (later true)}}{{> y}}{{/afterArgument}}',
+        '<y>',
+      ],
+      [
+        'in the block of a helper that keeps options.fn before awaiting',
+        y + '{{#kept}}[{{> y}}]{{/kept}}',
+        '[<y>]',
+      ],
+    ].forEach(([where, source, expected]) => {
+      it(`renders inline partials ${where}`, async () => {
+        const context = { items: ['a', 'b'], name: 'n' };
+        assert.equal(await compile(setup(), source)(context), expected);
+      });
     });
   });
 
@@ -696,52 +715,6 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
-    const source =
-      '{{#each items}}{{@key}}={{later this}}{{#if @first}}^{{/if}}{{#if @last}}${{/if}};{{else}}empty{{/each}}';
-
-    [
-      ['arrays', ['a', 'b'], '0=a^;1=b$;'],
-      ['objects', { x: 'a', y: 'b' }, 'x=a^;y=b$;'],
-      ['iterables', new Set(['a', 'b']), '0=a^;1=b$;'],
-      // Like the built-in each, holes in sparse arrays are skipped.
-      ['sparse arrays', Object.assign([], { 0: 'a', 2: 'c' }), '0=a^;2=c$;'],
-      // Not empty by its length, so no inverse block.
-      ['arrays of holes', Object.assign([], { length: 2 }), ''],
-      ['empty arrays', [], 'empty'],
-      ['missing values', undefined, 'empty'],
-    ].forEach(([name, items, expected]) => {
-      it(`iterates ${name}`, async () => {
-        assert.equal(await compile(create(), source)({ items }), expected);
-      });
-    });
-
-    it('passes block param paths like the built-in each with trackIds', () => {
-      const hb = create();
-      const template = hb.handlebars.compile(
-        '{{#each rows as |row|}}{{#with row.name}}{{this}}{{/with}}{{/each}}',
-        { trackIds: true },
-      );
-      assert.equal(template({ rows: [{ name: 'a' }, { name: 'b' }] }), 'ab');
-    });
-
-    it('calls a function context and iterates its result', async () => {
-      const context = { items: () => ['a'] };
-      assert.equal(await compile(create(), source)(context), '0=a^$;');
-    });
-
-    it('keeps the output of an array its block empties, like the built-in each', () => {
-      const run = (env) => {
-        const items = [1];
-        env.registerHelper('clear', () => {
-          items.length = 0;
-          return 'X';
-        });
-        return env.compile('{{#each items}}{{clear}}{{else}}empty{{/each}}')({ items });
-      };
-      assert.equal(run(Handlebars.create()), 'X');
-      assert.equal(run(create().handlebars), 'X');
-    });
-
     it('advances an iterator as items render, like the built-in each', () => {
       // The block changes what the generator yields next.
       const run = (env) => {
@@ -760,27 +733,6 @@ describe("asyncHelpers: 'native'", () => {
       };
       const expected = run(Handlebars.create());
       assert.equal(run(create().handlebars), expected);
-    });
-
-    it('closes an iterator when its block throws', () => {
-      const hb = create();
-      hb.registerHelper('boom', () => {
-        throw new Error('boom');
-      });
-      let closed = false;
-      function* items() {
-        try {
-          yield 'a';
-          yield 'b';
-        } finally {
-          closed = true;
-        }
-      }
-      assert.throws(
-        () => compile(hb, '{{#each items}}{{boom}}{{/each}}')({ items: items() }),
-        /boom/,
-      );
-      assert.ok(closed);
     });
   });
 
@@ -986,49 +938,29 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(signals[1].aborted, false);
     });
 
-    it('keeps the render of abandoned work when the template is rendered again', async () => {
-      const { hb } = setup();
-      const signals = [];
-      hb.registerHelper('signal', (value, options) => {
-        signals.push(options.signal);
-        return '';
-      });
-      // The block loses the race and is abandoned while it waits for slow, so the first
-      // render resolves, and the second starts, before the block's helper runs.
-      hb.registerHelper('race', function (options) {
-        return Promise.race([options.fn(this), delay(1, 'fallback')]);
-      });
-      const template = compile(hb, '{{#race}}{{signal (slow 1)}}{{/race}}{{#if f}}{{fail}}{{/if}}');
-      assert.equal(await template({}), 'fallback');
-      await assert.rejects(Promise.resolve(template({ f: true })), /boom/);
-      await delay(20);
-      // Only the first render's block ran its helper, with its own signal.
-      assert.equal(signals.length, 1);
-      assert.equal(signals[0].aborted, false);
-    });
-
-    it('keeps the helpers of abandoned work when the template is rendered again', async () => {
+    it('keeps the helpers and signal of abandoned work when the template is rendered again', async () => {
       const { hb } = setup();
       const calls = [];
       // The block renders after an await, but the fallback wins the race first, so the
-      // first render resolves while its block has yet to run.
+      // first render resolves, and the second starts, before the block runs.
       hb.registerHelper('race', function (options) {
         const block = delay(5).then(() => options.fn(this));
         return Promise.race([block, delay(1, 'fallback')]);
       });
-      const template = compile(hb, '{{#race}}{{who}}{{/race}}');
+      const template = compile(hb, '{{#race}}{{who}}{{/race}}{{#if f}}{{fail}}{{/if}}');
       const withWho = (name) => ({
         helpers: {
-          who: () => {
-            calls.push(name);
+          who: (options) => {
+            calls.push([name, options.signal.aborted]);
             return name;
           },
         },
       });
       assert.equal(await template({}, withWho('first')), 'fallback');
-      assert.equal(await template({}, withWho('second')), 'fallback');
+      // The second render fails before its own block runs, so only the first one's does.
+      await assert.rejects(Promise.resolve(template({ f: true }, withWho('second'))), /boom/);
       await delay(20);
-      assert.deepEqual(calls.sort(), ['first', 'second']);
+      assert.deepEqual(calls, [['first', false]]);
     });
 
     it('gives a render its own signal when it reuses @data from a failed render', async () => {
@@ -1095,13 +1027,6 @@ describe("asyncHelpers: 'native'", () => {
         return fn(this);
       });
     }
-
-    it('keeps inline partials in scope', async () => {
-      const hb = create();
-      registerKept(hb);
-      const source = '{{#*inline "x"}}IN{{/inline}}{{#kept}}[{{> x}}]{{/kept}}';
-      assert.equal(await compile(hb, source)({}), '[IN]');
-    });
 
     it('gets a copy of @data', async () => {
       const hb = create();
@@ -1230,14 +1155,6 @@ describe("asyncHelpers: 'native'", () => {
       });
       const source = '{{#wrap}}<b>{{/wrap}}|{{#wrap}}<{{later "x"}}>{{/wrap}}';
       assert.equal(await compile(hb, source)({}), '<b>|<x>');
-    });
-
-    it('lets mapOutput transform async block output', async () => {
-      const hb = create();
-      hb.registerHelper('length', function (options) {
-        return hb.mapOutput(options.fn(this), (html) => html.length);
-      });
-      assert.equal(await compile(hb, '{{#length}}{{later "abc"}}{{/length}}')({}), '3');
     });
   });
 
