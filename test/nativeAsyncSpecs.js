@@ -169,12 +169,13 @@ describe("asyncHelpers: 'native'", () => {
       assert.deepEqual(await Promise.all([first, second]), ['A/<A>', 'B/<B>']);
     });
 
-    it('keeps the output of decorators around a template that is not async', () => {
+    it('keeps the output of decorators around a template', async () => {
       const hb = create();
       hb.handlebars.registerDecorator('brackets', (fn) => (context, options) => {
         return `[${fn(context, options)}]`;
       });
       assert.equal(compile(hb, '{{* brackets}}x')({}), '[x]');
+      assert.equal(await compile(hb, '{{* brackets}}x{{later "y"}}z')({}), '[xyz]');
     });
 
     it('fails the render when a contentFor block that no layout uses fails', (done) => {
