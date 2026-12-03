@@ -4,13 +4,13 @@ function stripWs(s) {
 
 function createLocals(which, viewsDir, locals) {
   if (!locals) locals = {};
-  var opts = {};
+  const opts = {};
   if (which === 'express3' || which === 'express4') {
     opts.settings = {
       views: viewsDir,
     };
     opts.cache = process.env.NODE_ENV === 'production';
-    for (var k in locals) {
+    for (let k in locals) {
       if (!locals.hasOwnProperty(k)) continue;
       opts[k] = locals[k];
     }

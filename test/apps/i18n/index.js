@@ -12,14 +12,14 @@ function create(hbs, env) {
 
   if (env) process.env.NODE_ENV = env;
 
-  var express = require('express');
-  var cookieParser = require('cookie-parser');
-  var app = express();
-  var fs = require('fs');
-  var path = require('path');
-  var viewsDir = __dirname + '/views';
-  var i18n = require('i18n');
-  var url = require('url');
+  const express = require('express');
+  const cookieParser = require('cookie-parser');
+  const app = express();
+  const fs = require('fs');
+  const path = require('path');
+  const viewsDir = __dirname + '/views';
+  const i18n = require('i18n');
+  const url = require('url');
 
   // minimal config
   i18n.configure({
@@ -45,7 +45,7 @@ function create(hbs, env) {
   // init i18n module for this loop
   app.use(i18n.init);
 
-  app.get('/', function (req, res) {
+  app.get('/', (req, res) => {
     res.render('index', {
       array: [1, 2],
     });

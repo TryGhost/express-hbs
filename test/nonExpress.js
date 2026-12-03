@@ -1,46 +1,46 @@
-var assert = require('assert');
-var hbs = require('..');
-var H = require('./helpers');
+const assert = require('assert');
+const hbs = require('..');
+const H = require('./helpers');
 
-describe('non-express', function () {
-  describe('viewsDir', function () {
-    var dirname = __dirname + '/views/viewsDir';
+describe('non-express', () => {
+  describe('viewsDir', () => {
+    const dirname = __dirname + '/views/viewsDir';
 
-    it('should use viewsDir options', function (done) {
-      var render = hbs.create().express3({
+    it('should use viewsDir options', (done) => {
+      const render = hbs.create().express3({
         viewsDir: dirname,
         restrictLayoutsTo: dirname,
       });
-      var locals = H.createLocals('express3', dirname);
+      const locals = H.createLocals('express3', dirname);
 
-      render(dirname + '/sub/directive.hbs', locals, function (err, html) {
+      render(dirname + '/sub/directive.hbs', locals, (err, html) => {
         assert.equal('<vd>directive</vd>', H.stripWs(html));
         done();
       });
     });
 
-    it('should work with layoutsDir', function (done) {
-      var render = hbs.create().express3({
+    it('should work with layoutsDir', (done) => {
+      const render = hbs.create().express3({
         viewsDir: dirname,
         layoutsDir: dirname + '/layouts',
         restrictLayoutsTo: dirname,
       });
-      var locals = H.createLocals('express3', dirname, { layout: 'default.hbs' });
+      const locals = H.createLocals('express3', dirname, { layout: 'default.hbs' });
 
-      render(dirname + '/sub/lay.hbs', locals, function (err, html) {
+      render(dirname + '/sub/lay.hbs', locals, (err, html) => {
         assert.equal('<vd>lay</vd>', H.stripWs(html));
         done();
       });
     });
 
-    it('should fall back to viewsDir when locals have no settings', function (done) {
-      var render = hbs.create().express3({
+    it('should fall back to viewsDir when locals have no settings', (done) => {
+      const render = hbs.create().express3({
         viewsDir: dirname,
         layoutsDir: dirname + '/layouts',
         restrictLayoutsTo: dirname,
       });
 
-      render(dirname + '/sub/lay.hbs', { layout: 'default.hbs' }, function (err, html) {
+      render(dirname + '/sub/lay.hbs', { layout: 'default.hbs' }, (err, html) => {
         if (err) return done(err);
         assert.equal('<vd>lay</vd>', H.stripWs(html));
         done();

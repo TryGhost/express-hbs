@@ -2,16 +2,16 @@
 
 'use strict';
 
-var express = require('express');
-var app = express();
-var hbs = require('..'); // should be `require('express-hbs')` outside of this example
-var fs = require('fs');
-var fp = require('path');
+const express = require('express');
+const app = express();
+const hbs = require('..'); // should be `require('express-hbs')` outside of this example
+const fs = require('fs');
+const fp = require('path');
 
 function relative(path) {
   return fp.join(__dirname, path);
 }
-var viewsDir = relative('views');
+const viewsDir = relative('views');
 
 app.use(express.static(relative('public')));
 
@@ -29,46 +29,46 @@ app.set('view engine', 'hbs');
 app.set('views', relative('views'));
 
 // Register sync helper
-hbs.registerHelper('link', function (text, options) {
-  var attrs = [];
-  for (var prop in options.hash) {
+hbs.registerHelper('link', (text, options) => {
+  const attrs = [];
+  for (let prop in options.hash) {
     attrs.push(prop + '="' + options.hash[prop] + '"');
   }
   return new hbs.SafeString('<a ' + attrs.join(' ') + '>' + text + '</a>');
 });
 
 // Register Async helpers
-hbs.registerAsyncHelper('readFile', function (filename, cb) {
-  fs.readFile(fp.join(viewsDir, filename), 'utf8', function (err, content) {
+hbs.registerAsyncHelper('readFile', (filename, cb) => {
+  fs.readFile(fp.join(viewsDir, filename), 'utf8', (err, content) => {
     if (err) console.error(err);
     cb(new hbs.SafeString(content));
   });
 });
 
-var fruits = [{ name: 'apple' }, { name: 'orange' }, { name: 'pear' }];
+const fruits = [{ name: 'apple' }, { name: 'orange' }, { name: 'pear' }];
 
-var veggies = [{ name: 'asparagus' }, { name: 'carrot' }, { name: 'spinach' }];
+const veggies = [{ name: 'asparagus' }, { name: 'carrot' }, { name: 'spinach' }];
 
-app.get('/', function (req, res) {
+app.get('/', (req, res) => {
   res.render('index', {
     title: 'express-hbs example',
   });
 });
 
-app.get('/fruits', function (req, res) {
+app.get('/fruits', (req, res) => {
   res.render('fruits/index-layoutsDir', {
     title: 'My favorite fruits',
     fruits: fruits,
   });
 });
 
-app.get('/fruits/:name', function (req, res) {
+app.get('/fruits/:name', (req, res) => {
   res.render('fruits/details-layoutsDir', {
     fruit: req.params.name,
   });
 });
 
-app.get('/veggies', function (req, res) {
+app.get('/veggies', (req, res) => {
   res.render('veggies', {
     title: 'My favorite veggies',
     veggies: veggies,
@@ -76,7 +76,7 @@ app.get('/veggies', function (req, res) {
   });
 });
 
-app.get('/veggies/explicit-dir', function (req, res) {
+app.get('/veggies/explicit-dir', (req, res) => {
   res.render('veggies', {
     title: 'My favorite veggies',
     veggies: veggies,
@@ -84,7 +84,7 @@ app.get('/veggies/explicit-dir', function (req, res) {
   });
 });
 
-app.get('/veggies/:name', function (req, res) {
+app.get('/veggies/:name', (req, res) => {
   res.render('veggies/details', {
     veggie: req.params.name,
     layout: 'veggie-details',

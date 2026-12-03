@@ -1,12 +1,12 @@
 'use strict';
 
-var express = require('express');
-var cookieParser = require('cookie-parser');
-var fs = require('fs');
-var path = require('path');
-var url = require('url');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const fs = require('fs');
+const path = require('path');
+const url = require('url');
 
-var pages = [
+const pages = [
   {
     id: 1,
     title: 'Title 1',
@@ -21,7 +21,7 @@ var pages = [
   },
 ];
 
-var comments = [
+const comments = [
   {
     id: 1,
     page: 1,
@@ -60,8 +60,8 @@ function getRandomNumber(min, max) {
 
 function create(hbs, env) {
   if (env) process.env.NODE_ENV = env;
-  var app = express();
-  var viewsDir = path.join(__dirname, 'views');
+  const app = express();
+  const viewsDir = path.join(__dirname, 'views');
 
   // Hook in express-hbs and tell it where known directories reside
   app.engine(
@@ -76,20 +76,20 @@ function create(hbs, env) {
 
   app.use(cookieParser());
 
-  app.get('/', function (req, res) {
+  app.get('/', (req, res) => {
     res.render('index', {
       message: 'Hello,',
       username: req.cookies.user,
     });
   });
 
-  app.get('/fail', function (req, res) {
+  app.get('/fail', (req, res) => {
     res.render('failer');
   });
 
-  hbs.registerAsyncHelper('user', function (username, resultcb) {
+  hbs.registerAsyncHelper('user', (username, resultcb) => {
     setTimeout(
-      function () {
+      () => {
         resultcb(username);
       },
       getRandomNumber(100, 900),
@@ -97,13 +97,12 @@ function create(hbs, env) {
   });
 
   hbs.registerAsyncHelper('pages', function (options, resultcb) {
-    var self = this;
     setTimeout(
-      function () {
-        var result = [];
-        for (var i = 0; i < pages.length; i++) {
+      () => {
+        const result = [];
+        for (let i = 0; i < pages.length; i++) {
           options.data.page = pages[i];
-          result.push(options.fn.call(self, pages[i], options));
+          result.push(options.fn.call(this, pages[i], options));
         }
         resultcb(result.join(''));
       },
@@ -111,12 +110,11 @@ function create(hbs, env) {
     );
   });
 
-  hbs.registerAsyncHelper('comments', function (options, resultcb) {
-    var self = this;
+  hbs.registerAsyncHelper('comments', (options, resultcb) => {
     setTimeout(
-      function () {
-        var result = [];
-        for (var i = 0; i < comments.length; i++) {
+      () => {
+        const result = [];
+        for (let i = 0; i < comments.length; i++) {
           if (options.hash.page === comments[i].page) {
             result.push(options.fn(comments[i]));
           }
@@ -127,8 +125,8 @@ function create(hbs, env) {
     );
   });
 
-  hbs.registerAsyncHelper('failer', function (_, resultcb) {
-    setTimeout(function () {
+  hbs.registerAsyncHelper('failer', (_, resultcb) => {
+    setTimeout(() => {
       resultcb(options.fn());
     }, 100);
   });
