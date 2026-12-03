@@ -153,9 +153,13 @@ declare namespace hbs {
      */
     joinOutput(parts: readonly unknown[]): BlockOutput;
     /**
-     * Applies `fn` to block output, such as an `options.fn()` result, and returns its
-     * result, or a promise for it if the output was a promise. Use it in block helpers
-     * instead of calling string methods on block output.
+     * Calls `fn` with block output, such as an `options.fn()` result, converted to a
+     * string, and returns what `fn` returns. Use it in block helpers instead of
+     * calling string methods on block output.
+     *
+     * Block output is always a string today, and a promise passed in is not awaited.
+     * The return type allows a promise so that callers already handle block output
+     * becoming asynchronous.
      *
      * @example
      * hbs.registerHelper('trimmed', function (this: any, options) {
