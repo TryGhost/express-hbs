@@ -827,6 +827,26 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
+    it('aborts the signal when the render throws synchronously', async () => {
+      const { hb } = setup();
+      let signal;
+      hb.registerHelper('started', (options) => {
+        signal = options.signal;
+        return delay(10, 'x');
+      });
+      hb.registerHelper('throws', () => {
+        throw new Error('sync boom');
+      });
+      assert.throws(
+        () => compile(hb, '{{started}}{{throws}}')({}),
+        (err) => {
+          assert.ok(signal.aborted);
+          assert.equal(signal.reason, err);
+          return /sync boom/.test(err.message);
+        },
+      );
+    });
+
     it('gives helpers one signal per render, shared with its partials', async () => {
       const { hb } = setup();
       const signals = [];
