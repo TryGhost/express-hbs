@@ -427,14 +427,20 @@ function requestAll(app, users, cb) {
         const mochaListeners = process.listeners('unhandledRejection');
         process.removeAllListeners('unhandledRejection');
         process.on('unhandledRejection', onUnhandled);
-        restoreUnhandled = () => {
-          restoreUnhandled = null;
+        // Restores only this capture, once: a late call from a test that already timed
+        // out must not undo a later test's capture.
+        let restored = false;
+        const restore = () => {
+          if (restored) return;
+          restored = true;
+          if (restoreUnhandled === restore) restoreUnhandled = null;
           process.removeListener('unhandledRejection', onUnhandled);
           mochaListeners.forEach((listener) => {
             process.on('unhandledRejection', listener);
           });
         };
-        return { unhandled, restore: () => restoreUnhandled && restoreUnhandled() };
+        restoreUnhandled = restore;
+        return { unhandled, restore };
       }
 
       // Also restores Mocha's listeners when a test times out before restoring them.

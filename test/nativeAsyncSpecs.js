@@ -45,6 +45,20 @@ describe("asyncHelpers: 'native'", () => {
       hbs.create().express4({ asyncHelpers: 'legacy' });
     });
 
+    it('refuses native mode on a Handlebars environment another instance uses in legacy mode', () => {
+      const env = Handlebars.create();
+      hbs.create().express4({ handlebars: env });
+      assert.throws(
+        () => hbs.create().express4({ handlebars: env, asyncHelpers: 'native' }),
+        /Use a separate instance/,
+      );
+      assert.ok(!env.JavaScriptCompiler.prototype.mergeSource.toString().includes('finish'));
+      // An instance can switch its own environment to native mode.
+      const hb = hbs.create();
+      hb.express4();
+      hb.express4({ asyncHelpers: 'native' });
+    });
+
     it('rejects conflicting maxAsyncDepth values for one Handlebars environment', () => {
       const env = Handlebars.create();
       const first = hbs.create();
@@ -130,6 +144,60 @@ describe("asyncHelpers: 'native'", () => {
         '{{#*inline "item"}}<{{later this}}>{{/inline}}{{#each items}}{{> item}}{{/each}}';
       assert.equal(await compile(hb, source)({ items: ['a', 'b'] }), '<a><b>');
     });
+    it('waits for a promised dynamic partial name and promised partial hash values', async () => {
+      const hb = create();
+      hb.registerPartial('card', '{{post.title}}|{{kind}}');
+      const source = '{{> (later "card") post=(later post) kind="k"}}';
+      assert.equal(await compile(hb, source)({ post: { title: 't' } }), 't|k');
+    });
+
+    it('gives a partial with a promised context the @data of its own item', async () => {
+      const hb = create();
+      hb.registerPartial('row', '{{@index}}={{name}};');
+      const source = '{{#each rows}}{{> row (later this)}}{{/each}}';
+      assert.equal(await compile(hb, source)({ rows: [{ name: 'a' }, { name: 'b' }] }), '0=a;1=b;');
+    });
+
+    it("keeps each render's helpers for blocks that render later", async () => {
+      const hb = create();
+      hb.registerHelper('gate', () => delay(5, true));
+      hb.registerPartial('label', '<{{label}}>');
+      const template = compile(hb, '{{#if (gate)}}{{label}}/{{> label}}{{/if}}');
+      // The second render starts before the first one's block renders.
+      const first = template({}, { helpers: { label: () => 'A' } });
+      const second = template({}, { helpers: { label: () => 'B' } });
+      assert.deepEqual(await Promise.all([first, second]), ['A/<A>', 'B/<B>']);
+    });
+
+    it('keeps the output of decorators around a template that is not async', () => {
+      const hb = create();
+      hb.handlebars.registerDecorator('brackets', (fn) => (context, options) => {
+        return `[${fn(context, options)}]`;
+      });
+      assert.equal(compile(hb, '{{* brackets}}x')({}), '[x]');
+    });
+
+    it('fails the render when a contentFor block that no layout uses fails', (done) => {
+      const hb = create();
+      hb.registerHelper('fail', () => Promise.reject(new Error('content failed')));
+      render(hb, 'contentFor.hbs', {}, (err) => {
+        assert.equal(err && err.message, 'content failed');
+        done();
+      });
+    });
+
+    it('converts each joinOutput part once, including symbols', async () => {
+      let conversions = 0;
+      const part = {
+        toString() {
+          conversions++;
+          return 'p';
+        },
+      };
+      assert.equal(await hbs.joinOutput([part, Symbol('s'), delay(1, 'x')]), 'pSymbol(s)x');
+      assert.equal(conversions, 1);
+      assert.equal(hbs.joinOutput([Symbol('s')]), 'Symbol(s)');
+    });
   });
 
   describe('each', () => {
@@ -148,6 +216,15 @@ describe("asyncHelpers: 'native'", () => {
       it(`iterates ${name}`, async () => {
         assert.equal(await compile(create(), source)({ items }), expected);
       });
+    });
+
+    it('passes block param paths like the built-in each with trackIds', () => {
+      const hb = create();
+      const template = hb.handlebars.compile(
+        '{{#each rows as |row|}}{{#with row.name}}{{this}}{{/with}}{{/each}}',
+        { trackIds: true },
+      );
+      assert.equal(template({ rows: [{ name: 'a' }, { name: 'b' }] }), 'ab');
     });
 
     it('calls a function context and iterates its result', async () => {
@@ -290,7 +367,12 @@ describe("asyncHelpers: 'native'", () => {
         for (const listener of mochaListeners) process.on('uncaughtException', listener);
       };
       process.once('uncaughtException', onUncaught);
-      render(create(), 'index.hbs', { items: ['a'] }, () => {
+      render(create(), 'index.hbs', { items: ['a'] }, (err) => {
+        // Only a successful async render tests the completion path.
+        if (err) {
+          restoreUncaught();
+          return done(err);
+        }
         throw new Error('from callback');
       });
     });

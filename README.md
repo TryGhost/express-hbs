@@ -284,8 +284,8 @@ in markup
 - `null` and `undefined` render as an empty string.
 - Strings are escaped in `{{ }}` and not in `{{{ }}}`; return `hbs.SafeString`
   to skip escaping.
-- The result is only available as output. Like async helpers, a promise helper
-  returns a placeholder that is replaced after rendering, so subexpressions and
+- With `asyncHelpers: 'legacy'`, the result is only available as output. Like
+  async helpers, a promise helper returns a placeholder that is replaced after rendering, so subexpressions and
   block conditions such as `{{#if (enabled)}}` or `{{upper (readFile 'a')}}`
   see the placeholder string, not the resolved value. Do that work inside the
   helper instead, or use [native async helpers](#native-async-helpers).
@@ -365,6 +365,7 @@ What changes:
 - A template with no async helpers renders synchronously; the compiled template
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
+- Partials wait for a promised name, context or hash value.
 - `maxAsyncDepth` works as before. It applies to the whole Handlebars environment,
   so instances that share one through the `handlebars` option must use the same
   value; a different value throws.
