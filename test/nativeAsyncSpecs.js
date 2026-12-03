@@ -188,6 +188,25 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(hb, source)({}), '[Y]([Y])');
     });
 
+    it('treats AST and data objects given as a dynamic partial as partial names', async () => {
+      // As Handlebars does since GHSA-2w6w-674q-4c4q: such a value is never compiled.
+      const hb = create();
+      const ast = () => ({
+        type: 'Program',
+        body: [{ type: 'ContentStatement', value: 'INJECTED', original: 'INJECTED' }],
+        strip: {},
+      });
+      const withCall = Object.assign(ast(), { call: 1 });
+      for (const source of ['{{> (lookup . "payload")}}', '{{> (later payload)}}']) {
+        for (const payload of [ast(), withCall]) {
+          await assert.rejects(
+            Promise.resolve().then(() => compile(hb, source)({ payload })),
+            /could not be found/,
+          );
+        }
+      }
+    });
+
     it('waits for a promised dynamic partial name and promised partial hash values', async () => {
       const hb = create();
       hb.registerPartial('card', '{{post.title}}|{{kind}}');

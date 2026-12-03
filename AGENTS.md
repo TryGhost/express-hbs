@@ -12,11 +12,17 @@ pnpm install --frozen-lockfile
 pnpm lint
 pnpm test
 pnpm coverage
+pnpm test:handlebars-spec
 ```
 
 `pnpm test` runs `mocha` and then `pnpm lint` through the `posttest` script.
 `pnpm coverage` runs the same test suite under `nyc` and enforces the coverage
 thresholds in `package.json`.
+`pnpm test:handlebars-spec` runs Handlebars' own spec suite against
+`asyncHelpers: 'native'`, with helpers as they are and with every helper delayed.
+It clones Handlebars into the git-ignored `.handlebars-spec/` on first run. Known
+failures and their reasons are listed in `test/handlebars-spec/expected.js`; a new
+failure, or a listed test that now passes, fails the run.
 
 ## Boundaries
 

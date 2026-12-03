@@ -1,0 +1,177 @@
+'use strict';
+
+// Globals that Handlebars' spec files expect (spec/env/common.js and spec/env/node.js
+// upstream), set up to compile with native async helpers. Loaded in a child process
+// per mode, see run.js.
+//
+// mode 'sync':     helpers are unchanged, so native templates must behave like stock.
+// mode 'deferred': every helper, built-ins included, runs after a macrotask, as an
+//                  async helper would. Blocks therefore render after the template,
+//                  helper or partial that called them has moved on, and the output
+//                  must still match stock Handlebars.
+
+const path = require('path');
+const chai = require('chai');
+const sinon = require('sinon');
+const stock = require('handlebars');
+const asyncCompiler = require('../../lib/async-compiler');
+
+const isThenable = (value) => value != null && typeof value.then === 'function';
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function setup(specDir, mode) {
+  // Renders and checks started by the running test; the runner waits for them.
+  const state = { pending: [], checks: [] };
+
+  const DELAYED = Symbol('delayed');
+  const delay = (fn) => {
+    if (mode !== 'deferred' || typeof fn !== 'function' || fn[DELAYED]) return fn;
+    const delayed = function (...args) {
+      return tick().then(() => fn.apply(this, args));
+    };
+    delayed[DELAYED] = true;
+    return delayed;
+  };
+  const delayAll = (helpers) => {
+    if (!helpers || mode !== 'deferred') return helpers;
+    const out = {};
+    for (const key of Object.keys(helpers)) out[key] = delay(helpers[key]);
+    return out;
+  };
+
+  // Wraps a compiled template to delay helpers passed at render time and to record
+  // top-level renders, so assertions can wait for them.
+  const track = (template) => {
+    if (typeof template !== 'function') return template;
+    const tracked = function (context, options) {
+      if (options && options.helpers) options = { ...options, helpers: delayAll(options.helpers) };
+      const result = template.call(this, context, options);
+      if (!(options && options.partial) && isThenable(result)) {
+        result.catch(() => {});
+        state.pending.push(result);
+      }
+      return result;
+    };
+    return Object.assign(tracked, template);
+  };
+
+  const nativeEnv = () => {
+    const env = stock.create();
+    asyncCompiler.install(env);
+    const { compile, template, registerHelper } = env;
+    env.compile = function (...args) {
+      return track(compile.apply(this, args));
+    };
+    env.template = function (...args) {
+      return track(template.apply(this, args));
+    };
+    env.registerHelper = function (name, fn, ...rest) {
+      if (typeof name === 'object') return registerHelper.call(this, delayAll(name), fn, ...rest);
+      return registerHelper.call(this, name, delay(fn), ...rest);
+    };
+    for (const key of Object.keys(env.helpers)) env.helpers[key] = delay(env.helpers[key]);
+    return env;
+  };
+
+  chai.use(require('dirty-chai'));
+  global.expect = chai.expect;
+  global.sinon = sinon;
+  global.Handlebars = nativeEnv();
+  global.Handlebars.create = nativeEnv;
+  global.CompilerContext = {
+    compile(source, options) {
+      const spec = global.handlebarsEnv.precompile(source, options);
+      // Precompiled output is evaluated the way upstream's spec/env/node.js does.
+      // oxlint-disable-next-line no-eval
+      return global.handlebarsEnv.template(eval(`(${spec})`));
+    },
+    compileWithPartial(source, options) {
+      return global.handlebarsEnv.compile(source, options);
+    },
+  };
+  require(path.join(specDir, 'env/common'));
+
+  // Assertions that wait for promised output. Upstream's assert synchronously.
+  const check = (promise) => state.checks.push(promise);
+  const throwsLike = (err, errorLike, matcher, message) =>
+    chai
+      .expect(() => {
+        throw err;
+      })
+      .to.throw(errorLike, matcher, message);
+
+  const Bench = global.expectTemplate('').constructor;
+  Bench.prototype.toCompileTo = function (expected) {
+    const result = this._compileAndExecute();
+    if (!isThenable(result)) return chai.expect(result).to.equal(expected, this.message);
+    check(result.then((actual) => chai.expect(actual).to.equal(expected, this.message)));
+  };
+  Bench.prototype.toThrow = function (errorLike, matcher) {
+    let result;
+    try {
+      result = this._compileAndExecute();
+    } catch (err) {
+      return throwsLike(err, errorLike, matcher, this.message);
+    }
+    if (!isThenable(result)) throw new chai.AssertionError(`Expected to throw: ${this.message}`);
+    check(
+      result.then(
+        () => {
+          throw new chai.AssertionError(`Expected to reject: ${this.message}`);
+        },
+        (err) => throwsLike(err, errorLike, matcher, this.message),
+      ),
+    );
+  };
+
+  const equals = global.equals;
+  global.equals = global.equal = (actual, expected, message) => {
+    if (isThenable(actual)) check(actual.then((value) => equals(value, expected, message)));
+    else equals(actual, expected, message);
+  };
+  global.shouldCompileToWithPartials = (source, hashOrArray, partials, expected, message) =>
+    global.equals(global.compileWithPartials(source, hashOrArray, partials), expected, message);
+
+  const shouldThrow = global.shouldThrow;
+  global.shouldThrow = (callback, type, message) => {
+    const before = state.pending.length;
+    let threw = false;
+    try {
+      callback();
+    } catch {
+      threw = true;
+    }
+    const started = state.pending.slice(before);
+    if (threw || started.length === 0) return shouldThrow(callback, type, message);
+    check(
+      Promise.allSettled(started).then((results) => {
+        const rejected = results.find((result) => result.status === 'rejected');
+        if (!rejected) throw new chai.AssertionError('It failed to throw');
+        shouldThrow(
+          () => {
+            throw rejected.reason;
+          },
+          type,
+          message,
+        );
+      }),
+    );
+  };
+
+  // Runs a test body, then waits for the renders and checks it started.
+  const wrapTest = (fn) => {
+    if (typeof fn !== 'function' || fn.length > 0) return fn;
+    return async function () {
+      state.pending = [];
+      state.checks = [];
+      const result = fn.call(this);
+      if (isThenable(result)) await result;
+      // A check can start further checks.
+      for (let i = 0; i < state.checks.length; i++) await state.checks[i];
+    };
+  };
+
+  return { wrapTest };
+}
+
+module.exports = { setup };
