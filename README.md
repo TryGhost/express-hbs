@@ -423,6 +423,15 @@ Limitations:
   template that uses one fails to compile.
 - Native mode builds on internals of Handlebars' compiler, so it supports
   Handlebars 4.7.x only, and express-hbs depends on Handlebars `~4.7.10`.
+- `each` gives every item its own `@data` frame, so an async helper still sees its
+  own item's `@index` and `@key` after an `await`. The built-in `each` reuses one
+  frame, so a helper that writes to `options.data` and expects the next item to see
+  the value behaves differently: with native mode, each item starts from the frame
+  as it was before the loop. Likewise, an async helper gets a copy of `@data` once it
+  has returned its promise, so what it writes to `options.data` after an `await` is
+  not seen elsewhere.
+- Templates must be compiled with native mode installed. A template precompiled by
+  stock Handlebars renders `[object Promise]` where an async helper's value goes.
 
 
 ## i18n support
