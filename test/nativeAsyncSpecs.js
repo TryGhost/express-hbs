@@ -26,6 +26,53 @@ describe("asyncHelpers: 'native'", () => {
   }
 
   describe('configuration', () => {
+    describe('Handlebars support check', () => {
+      // A Handlebars compiler whose helper calls bypass the hook the async compiler
+      // uses, as a changed Handlebars release might.
+      function changedEnv() {
+        const env = Handlebars.create();
+        env.JavaScriptCompiler = class extends env.JavaScriptCompiler {
+          invokeHelper(...args) {
+            const source = this.source;
+            const functionCall = source.functionCall;
+            source.functionCall = Object.getPrototypeOf(source).functionCall;
+            try {
+              return super.invokeHelper(...args);
+            } finally {
+              source.functionCall = functionCall;
+            }
+          }
+        };
+        return env;
+      }
+
+      it('accepts the installed Handlebars', () => {
+        assert.doesNotThrow(() => asyncCompiler.assertSupported(Handlebars.create()));
+      });
+
+      it('refuses a Handlebars compiler it cannot reroute, leaving it unchanged', () => {
+        const env = changedEnv();
+        const Compiler = env.JavaScriptCompiler;
+        const hb = hbs.create();
+        assert.throws(
+          () => hb.express4({ handlebars: env, asyncHelpers: 'native' }),
+          /does not support Handlebars .*: helper or partial calls were not rerouted/,
+        );
+        assert.equal(env.JavaScriptCompiler, Compiler);
+        assert.equal(asyncCompiler.runtimeOf(env), undefined);
+        assert.equal(hb._options, undefined);
+        assert.throws(() => asyncCompiler.install(env), /does not support Handlebars/);
+        assert.equal(compile({ handlebars: env }, '{{a}}')({ a: 'x' }), 'x');
+      });
+
+      it('refuses a Handlebars compiler without a method it overrides', () => {
+        const env = Handlebars.create();
+        env.JavaScriptCompiler = class extends env.JavaScriptCompiler {};
+        env.JavaScriptCompiler.prototype.invokePartial = undefined;
+        assert.throws(() => asyncCompiler.assertSupported(env), /compiler has no invokePartial/);
+      });
+    });
+
     it("defaults to 'legacy' and rejects unknown values", () => {
       const hb = hbs.create();
       hb.express4();

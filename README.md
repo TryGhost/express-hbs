@@ -405,6 +405,11 @@ What block helpers need to do differently:
   such as one that uppercases it, fails the render when the template has async
   output, with an error whose `code` is `ASYNC_OUTPUT_CHANGED_BY_DECORATOR`.
 
+Native mode builds on internals of Handlebars' compiler, so express-hbs depends on
+Handlebars `~4.7.10` and checks the compiler when native mode is set up. If you
+pass your own `handlebars` and the check fails, setting up the instance throws an
+error, and the instance and environment are left as they were.
+
 Native mode sets up the Handlebars environment for good. An instance in native
 mode cannot be switched back with `asyncHelpers: 'legacy'`; use separate
 instances (`hbs.create()`) for each mode.
