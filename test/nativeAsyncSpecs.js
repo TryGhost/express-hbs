@@ -873,6 +873,35 @@ describe("asyncHelpers: 'native'", () => {
       assert.notEqual(signals[4], signals[0]);
     });
 
+    it('shares the signal with templates given @data by helpers that run later', async () => {
+      for (const maxAsyncDepth of [0, 8]) {
+        const { hb } = setup();
+        hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth });
+        const signals = [];
+        hb.registerHelper('signal', (options) => {
+          signals.push(options.signal);
+          return '';
+        });
+        const joined = compile(hb, '{{signal}}');
+        hb.registerHelper('failLater', async () => {
+          await delay(50);
+          throw new Error('boom');
+        });
+        hb.registerHelper('nested', (...args) => joined({}, { data: args.pop().data }));
+        hb.registerPartial('nestedPartial', '{{nested}}');
+        // A helper that waits for its argument, one in a block an async helper renders
+        // later, one in an each item inside such a block, one in a block whose
+        // condition is async, and one in a partial with an async context.
+        const source =
+          '{{signal}}{{nested (slow 1)}}{{#afterAwait}}{{nested}}' +
+          '{{#each items}}{{nested}}{{/each}}{{/afterAwait}}' +
+          '{{#if (slow 1)}}{{nested}}{{/if}}{{> nestedPartial (slow 1)}}{{failLater}}';
+        await assert.rejects(Promise.resolve(compile(hb, source)({ items: [1] })), /boom/);
+        assert.equal(signals.length, 6, `maxAsyncDepth ${maxAsyncDepth}`);
+        assert.ok(signals.every((signal) => signal === signals[0] && signal.aborted));
+      }
+    });
+
     it('does not fail a separate render that a helper starts', async () => {
       const { hb } = setup();
       const other = compile(hb, '{{#if (slow 1)}}{{slow "other-ok"}}{{/if}}');
