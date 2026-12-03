@@ -68,7 +68,7 @@ hbs.express4({
   templateOptions: "{Object} options to pass to template()",
   beautify: "{Boolean} whether to pretty print HTML, see github.com/einars/js-beautify .jsbeautifyrc",
   maxAsyncDepth: "{Number} Max nesting depth of async helpers, defaults to 32. 0 or Infinity disables the cap",
-  asyncHelpers: "{String} 'legacy' (default) or 'native', see Native async helpers below",
+  asyncHelpers: "{String} 'legacy' (default) or 'native' (beta), see Native async helpers below",
 
   // override the default compile
   onCompile: function(exhbs, source, filename) {
@@ -288,7 +288,7 @@ in markup
   async helpers, a promise helper returns a placeholder that is replaced after rendering, so subexpressions and
   block conditions such as `{{#if (enabled)}}` or `{{upper (readFile 'a')}}`
   see the placeholder string, not the resolved value. Do that work inside the
-  helper instead, or use [native async helpers](#native-async-helpers).
+  helper instead, or use [native async helpers](#native-async-helpers-beta).
 
 Use `registerAsyncHelper` for callback-style helpers. It does not wait for a
 returned promise, because an `async function (context, cb)` that calls `cb`
@@ -322,18 +322,21 @@ hbs.registerHelper('trimmed', function (options) {
   what `fn` returns.
 
 By default block output is always a string, so these behave exactly like the
-string operations they replace. With [native async helpers](#native-async-helpers),
+string operations they replace. With [native async helpers](#native-async-helpers-beta),
 block output that contains async helpers is a promise: `joinOutput` then returns
 a promise for the joined output, and `mapOutput` calls `fn` once the output has
 resolved and returns a promise for its result. Helpers written with them work
 with either engine. Both work when destructured:
 `const { joinOutput, mapOutput } = hbs;`.
 
-### Native async helpers
+### Native async helpers (beta)
 
 Set `asyncHelpers: 'native'` to have templates wait for promises wherever a
 helper's value is used, instead of rendering placeholders and replacing them
-afterwards. It is off by default while it is new.
+afterwards.
+
+The native engine is in beta. It is off by default, and its behaviour may still
+change before it leaves beta. Please report any problems you run into.
 
 ```js
 var engine = hbs.create();

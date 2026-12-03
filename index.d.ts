@@ -50,7 +50,7 @@ declare namespace hbs {
      * - `'legacy'`: async helpers render placeholders that are replaced after the
      *   template has rendered. Subexpressions and block conditions see the
      *   placeholder, not the value.
-     * - `'native'`: any helper may return a promise, and templates wait for it
+     * - `'native'` (beta): any helper may return a promise, and templates wait for it
      *   wherever its value is used, including subexpressions and block conditions.
      *   Block output that contains async helpers is a promise, so block helpers
      *   must combine and transform it with `joinOutput` and `mapOutput`. Sets up
