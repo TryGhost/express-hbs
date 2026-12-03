@@ -857,7 +857,7 @@ describe("asyncHelpers: 'native'", () => {
         return '';
       });
       hb.registerPartial('signalPartial', '{{signal}}');
-      // A template a helper renders with options.data belongs to the same render.
+      // A template a helper renders with options.data joins the render.
       hb.registerHelper('nested', (options) =>
         hb.handlebars.compile('{{signal}}')({}, { data: options.data }),
       );
@@ -871,6 +871,38 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(signals[0].aborted, false);
       await template({});
       assert.notEqual(signals[4], signals[0]);
+    });
+
+    it('does not fail a separate render that a helper starts', async () => {
+      const { hb } = setup();
+      const other = compile(hb, '{{#if (slow 1)}}{{slow "other-ok"}}{{/if}}');
+      let side;
+      hb.registerHelper('warm', () => {
+        side = other({});
+        return '';
+      });
+      await assert.rejects(Promise.resolve(compile(hb, '{{warm}}{{fail}}')({})), /boom/);
+      assert.equal(await side, 'other-ok');
+    });
+
+    it("shares the signal with a template of another instance given the render's @data", async () => {
+      const { hb } = setup();
+      const other = create();
+      const signals = [];
+      other.registerHelper('signal', (options) => {
+        signals.push(options.signal);
+        return '';
+      });
+      const joined = compile(other, '{{signal}}');
+      hb.registerHelper('nested', (options) => {
+        joined({}, { data: options.data });
+        joined({});
+        return '';
+      });
+      await assert.rejects(Promise.resolve(compile(hb, '{{nested}}{{fail}}')({})), /boom/);
+      assert.equal(signals.length, 2);
+      assert.equal(signals[0].aborted, true);
+      assert.equal(signals[1].aborted, false);
     });
 
     it('gives a render its own signal when it reuses @data from a failed render', async () => {

@@ -404,9 +404,11 @@ What changes:
   ```
 
   A block helper that catches an error from its block, and renders something
-  else, does not fail the render, so the signal is not aborted. A template that
-  a helper renders while it runs, before its first `await`, shares the render's
-  signal; one it renders after an `await` gets a signal of its own.
+  else, does not fail the render, so the signal is not aborted. Partials share
+  the render's signal. A template a helper renders shares it only when the helper
+  passes the render's `@data` (`{ data: options.data }`) before its first
+  `await`; any other template it renders is a separate render with its own
+  signal.
 - A template with no async helpers renders synchronously; the compiled template
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
