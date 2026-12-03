@@ -173,9 +173,10 @@ declare namespace hbs {
      * string, and returns what `fn` returns. Use it in block helpers instead of
      * calling string methods on block output.
      *
-     * Block output is always a string today, and a promise passed in is not awaited.
-     * The return type allows a promise so that callers already handle block output
-     * becoming asynchronous.
+     * With `asyncHelpers: 'native'`, block output that contains async helpers is a
+     * promise: `fn` is called once it resolves, and the result is a promise for what
+     * `fn` returns. Otherwise `fn` is called straight away, and a promise passed in is
+     * not awaited.
      *
      * @example
      * hbs.registerHelper('trimmed', function (this: any, options) {
