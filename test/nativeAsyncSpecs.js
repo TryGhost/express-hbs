@@ -4,6 +4,7 @@ const assert = require('assert');
 const Handlebars = require('handlebars');
 const hbs = require('..');
 const H = require('./helpers');
+const asyncCompiler = require('../lib/async-compiler');
 
 const delay = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
 
@@ -57,6 +58,27 @@ describe("asyncHelpers: 'native'", () => {
       const hb = hbs.create();
       hb.express4();
       hb.express4({ asyncHelpers: 'native' });
+    });
+
+    it('leaves instances unchanged when a switch to native mode is refused', () => {
+      const env = Handlebars.create();
+      const a = hbs.create();
+      const b = hbs.create();
+      a.express4({ handlebars: env });
+      b.express4({ handlebars: env });
+      assert.throws(() => a.express4({ handlebars: env, asyncHelpers: 'native' }), /separate/);
+      assert.equal(a._options.asyncHelpers, 'legacy');
+      // a still uses the environment in legacy mode, so b can't switch either.
+      assert.throws(() => b.express4({ handlebars: env, asyncHelpers: 'native' }), /separate/);
+      assert.ok(!asyncCompiler.isInstalled(env));
+    });
+
+    it('stops counting an instance as a legacy user of an environment it moved off', () => {
+      const env = Handlebars.create();
+      const hb = hbs.create();
+      hb.express4({ handlebars: env });
+      hb.express4({ handlebars: Handlebars.create() });
+      hbs.create().express4({ handlebars: env, asyncHelpers: 'native' });
     });
 
     it('rejects conflicting maxAsyncDepth values for one Handlebars environment', () => {
@@ -198,6 +220,82 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await hbs.joinOutput([part, Symbol('s'), delay(1, 'x')]), 'pSymbol(s)x');
       assert.equal(conversions, 1);
       assert.equal(hbs.joinOutput([Symbol('s')]), 'Symbol(s)');
+    });
+  });
+
+  describe('partial depth', () => {
+    function setup(maxAsyncDepth) {
+      const hb = hbs.create();
+      hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth });
+      hb.registerHelper('afterAwait', async function (options) {
+        await delay(0);
+        return options.fn(this);
+      });
+      return hb;
+    }
+
+    it('fails a partial that includes itself instead of overflowing the stack', async () => {
+      const hb = setup();
+      hb.registerPartial('loop', 'x{{> loop}}');
+      await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), (err) => {
+        assert.equal(err.code, 'PARTIAL_DEPTH_EXCEEDED');
+        assert.match(err.message, /more than 128 levels deep at "loop"/);
+        return true;
+      });
+    });
+
+    it('fails a partial that includes itself through an async helper with no async cap', async () => {
+      const hb = setup(0);
+      hb.registerPartial('loop', '{{#afterAwait}}x{{> loop}}{{/afterAwait}}');
+      await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {
+        code: 'PARTIAL_DEPTH_EXCEEDED',
+      });
+    });
+
+    it('renders partials nested to the limit, with and without async helpers', async () => {
+      const hb = setup(0);
+      hb.registerPartial('node', '[{{#if next}}{{> node next}}{{/if}}]');
+      hb.registerPartial(
+        'asyncNode',
+        '[{{#if next}}{{#afterAwait}}{{> asyncNode next}}{{/afterAwait}}{{/if}}]',
+      );
+      let chain = {};
+      for (let i = 1; i < 128; i++) chain = { next: chain };
+      const expected = '['.repeat(128) + ']'.repeat(128);
+      assert.equal(compile(hb, '{{> node this}}')(chain), expected);
+      assert.equal(await compile(hb, '{{> asyncNode this}}')(chain), expected);
+      await assert.rejects(Promise.resolve(compile(hb, '{{> node this}}')({ next: chain })), {
+        code: 'PARTIAL_DEPTH_EXCEEDED',
+      });
+    });
+
+    it('keeps both depth limits for templates compiled with data: false', async () => {
+      const noData = (hb, source) => hb.handlebars.compile(source, { data: false });
+
+      const capped = setup(2);
+      const nested =
+        '{{#afterAwait}}{{#afterAwait}}{{#afterAwait}}x{{/afterAwait}}{{/afterAwait}}{{/afterAwait}}';
+      await assert.rejects(Promise.resolve(noData(capped, nested)({})), {
+        code: asyncCompiler.DEPTH_CODE,
+      });
+
+      const uncapped = setup(0);
+      uncapped.handlebars.registerPartial(
+        'loop',
+        noData(uncapped, '{{#afterAwait}}x{{> loop}}{{/afterAwait}}'),
+      );
+      await assert.rejects(Promise.resolve(noData(uncapped, '{{> loop}}')({})), {
+        code: 'PARTIAL_DEPTH_EXCEEDED',
+      });
+    });
+
+    it('reports the error through the render callback', (done) => {
+      const hb = setup();
+      hb.registerPartial('loop', 'x{{> loop}}');
+      render(hb, 'loop.hbs', {}, (err) => {
+        assert.equal(err && err.code, 'PARTIAL_DEPTH_EXCEEDED');
+        done();
+      });
     });
   });
 

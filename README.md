@@ -368,7 +368,12 @@ What changes:
 - Partials wait for a promised name, context or hash value.
 - `maxAsyncDepth` works as before. It applies to the whole Handlebars environment,
   so instances that share one through the `handlebars` option must use the same
-  value; a different value throws.
+  value; a different value throws. Templates are always compiled with `@data`,
+  even when a custom `onCompile` passes `data: false`, because the depth is
+  tracked there.
+- Partials nested more than 128 levels deep, usually a partial that includes
+  itself, fail the render with an error whose `code` is `PARTIAL_DEPTH_EXCEEDED`
+  instead of overflowing the stack.
 - An async block helper that renders its block after an `await` sees `@index`,
   `@first` and other `@data` values as they were when it was called, even inside
   `each` or other helpers that reuse one data frame for every item.
