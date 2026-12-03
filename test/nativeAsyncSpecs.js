@@ -432,6 +432,8 @@ describe("asyncHelpers: 'native'", () => {
       ['iterables', new Set(['a', 'b']), '0=a^;1=b$;'],
       // Like the built-in each, holes in sparse arrays are skipped.
       ['sparse arrays', Object.assign([], { 0: 'a', 2: 'c' }), '0=a^;2=c$;'],
+      // Not empty by its length, so no inverse block.
+      ['arrays of holes', new Array(2), ''],
       ['empty arrays', [], 'empty'],
       ['missing values', undefined, 'empty'],
     ].forEach(([name, items, expected]) => {
