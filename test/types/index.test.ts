@@ -61,6 +61,22 @@ hbs.registerPromiseHelper('typedPromiseHelper', typedPromiseHelper);
 // @ts-expect-error fn must be a function
 hbs.registerPromiseHelper('notAFunction', 'nope');
 
+// Block output helpers: results may be a promise, so callers must handle both.
+hbs.registerHelper('repeat', function (this: any, n: number, options: Handlebars.HelperOptions) {
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) parts.push(options.fn(this));
+  return hbs.joinOutput(parts);
+});
+const joined: hbs.BlockOutput = hbs.joinOutput(['a', new hbs.SafeString('b'), null, undefined]);
+// @ts-expect-error joinOutput may return a promise
+const joinedString: string = hbs.joinOutput(['a']);
+const trimmed: string | Promise<string> = hbs.mapOutput(' x ', (html) => html.trim());
+const length: number | Promise<number> = hbs.mapOutput(joined, (html) => html.length);
+// @ts-expect-error mapOutput may return a promise
+const trimmedString: string = hbs.mapOutput(' x ', (html) => html.trim());
+const { joinOutput, mapOutput } = create();
+void [joinedString, trimmed, length, trimmedString, joinOutput, mapOutput];
+
 hbs.registerHelper({
   upper: (text: string) => text.toUpperCase(),
   lower: (text: string) => text.toLowerCase(),

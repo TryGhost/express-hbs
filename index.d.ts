@@ -87,6 +87,13 @@ declare namespace hbs {
    */
   type PromiseHelper = (this: any, context: any, options: Handlebars.HelperOptions) => unknown;
 
+  /**
+   * Block output, such as the result of `options.fn()`. It is a string today; typed
+   * as possibly a promise so that block helpers written with `joinOutput` and
+   * `mapOutput` stay correct if block output becomes asynchronous.
+   */
+  type BlockOutput = string | Promise<string>;
+
   interface ExpressHbs {
     handlebars: HandlebarsEnvironment;
     SafeString: typeof Handlebars.SafeString;
@@ -132,6 +139,30 @@ declare namespace hbs {
      */
     registerPromiseHelper(name: string, fn: PromiseHelper): void;
     registerPromiseHelper(name: string, fn: (this: any, ...args: any[]) => unknown): void;
+    /**
+     * Joins block output, such as the results of several `options.fn()` calls.
+     * `null` and `undefined` parts render as an empty string. Use it in block helpers
+     * instead of string concatenation.
+     *
+     * @example
+     * hbs.registerHelper('repeat', function (this: any, n: number, options) {
+     *   const parts = [];
+     *   for (let i = 0; i < n; i++) parts.push(options.fn(this));
+     *   return hbs.joinOutput(parts);
+     * });
+     */
+    joinOutput(parts: readonly unknown[]): BlockOutput;
+    /**
+     * Applies `fn` to block output, such as an `options.fn()` result, and returns its
+     * result, or a promise for it if the output was a promise. Use it in block helpers
+     * instead of calling string methods on block output.
+     *
+     * @example
+     * hbs.registerHelper('trimmed', function (this: any, options) {
+     *   return hbs.mapOutput(options.fn(this), (html) => html.trim());
+     * });
+     */
+    mapOutput<T>(output: unknown, fn: (output: string) => T): T | Promise<Awaited<T>>;
     registerPartial(name: string, source: string, filename?: string): void;
     compile(source: string, filename?: string): CompiledTemplate;
 

@@ -293,6 +293,38 @@ Use `registerAsyncHelper` for callback-style helpers. It does not wait for a
 returned promise, because an `async function (context, cb)` that calls `cb`
 later returns a promise that resolves to `undefined` first.
 
+### Combining and transforming block output
+
+Block helpers that combine or transform the output of `options.fn()` should use
+`hbs.joinOutput` and `hbs.mapOutput` instead of string concatenation or string
+methods:
+
+```js
+hbs.registerHelper('repeat', function (times, options) {
+  var parts = [];
+  for (var i = 0; i < times; i++) {
+    parts.push(options.fn(this));
+  }
+  return hbs.joinOutput(parts); // instead of parts.join('') or +=
+});
+
+hbs.registerHelper('trimmed', function (options) {
+  return hbs.mapOutput(options.fn(this), function (html) {
+    return html.trim(); // instead of options.fn(this).trim()
+  });
+});
+```
+
+- `joinOutput(parts)` joins block output, strings, and `SafeString`s; `null`
+  and `undefined` render as an empty string.
+- `mapOutput(output, fn)` calls `fn` with the output as a string and returns
+  what `fn` returns.
+
+Today block output is always a string, so these behave exactly like the string
+operations they replace. They exist so that block helpers keep working if block
+output becomes asynchronous, so their TypeScript return types allow a promise.
+Both work when destructured: `const { joinOutput, mapOutput } = hbs;`.
+
 
 ## i18n support
 
