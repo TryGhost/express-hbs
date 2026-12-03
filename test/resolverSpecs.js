@@ -1,26 +1,26 @@
 'use strict';
 
-var assert = require('assert');
-var generateId = require('../lib/generate-id');
-var resolver = require('../lib/resolver');
+const assert = require('assert');
+const generateId = require('../lib/generate-id');
+const resolver = require('../lib/resolver');
 
-describe('resolver', function () {
-  it('detects an unresolved helper at the start of rendered output', function () {
+describe('resolver', () => {
+  it('detects an unresolved helper at the start of rendered output', () => {
     assert.equal(resolver.hasResolvers('__aSyNcId__<_12345678__'), true);
   });
 
-  it('does not report rendered output without a resolver marker', function () {
+  it('does not report rendered output without a resolver marker', () => {
     assert.equal(resolver.hasResolvers('rendered output'), false);
   });
 
-  it('ignores prefix text that is not a cached helper id', function () {
-    var cache = { '__aSyNcId__<_abcdefgh__': Promise.resolve('') };
+  it('ignores prefix text that is not a cached helper id', () => {
+    const cache = { '__aSyNcId__<_abcdefgh__': Promise.resolve('') };
     assert.equal(resolver.hasResolvers('x __aSyNcId__ y', cache), false);
     assert.equal(resolver.hasResolvers('__aSyNcId__<_zzzzzzzz__', cache), false);
   });
 
-  it('detects cached helper ids in raw and escaped form', function () {
-    var cache = { '__aSyNcId__<_abcdefgh__': Promise.resolve('') };
+  it('detects cached helper ids in raw and escaped form', () => {
+    const cache = { '__aSyNcId__<_abcdefgh__': Promise.resolve('') };
     function escape(s) {
       return s.replace(/</g, '&lt;');
     }
@@ -29,42 +29,42 @@ describe('resolver', function () {
     assert.equal(resolver.hasResolvers('a __aSyNcId__&lt;_abcdefgh__ b', cache), false);
   });
 
-  it('resolves asynchronous helper output with its context', function (done) {
-    var cache = {};
-    var id = resolver.resolve(
+  it('resolves asynchronous helper output with its context', (done) => {
+    const cache = {};
+    const id = resolver.resolve(
       cache,
-      function (context, callback) {
+      (context, callback) => {
         callback(context.value);
       },
       { value: 'resolved' },
     );
 
-    resolver.done(cache, function (err, values) {
+    resolver.done(cache, (err, values) => {
       assert.ifError(err);
       assert.equal(values[id], 'resolved');
       done();
     });
   });
 
-  it('reports synchronous helper failures', function (done) {
-    var cache = {};
-    resolver.resolve(cache, function () {
+  it('reports synchronous helper failures', (done) => {
+    const cache = {};
+    resolver.resolve(cache, () => {
       throw new Error('helper failed');
     });
 
-    resolver.done(cache, function (err) {
+    resolver.done(cache, (err) => {
       assert.equal(err.message, 'helper failed');
       done();
     });
   });
 });
 
-describe('generateId', function () {
-  it('uses an eight-character default', function () {
+describe('generateId', () => {
+  it('uses an eight-character default', () => {
     assert.match(generateId(), /^[A-Za-z_]{8}$/);
   });
 
-  it('uses the requested length', function () {
+  it('uses the requested length', () => {
     assert.match(generateId(16), /^[A-Za-z_]{16}$/);
   });
 });

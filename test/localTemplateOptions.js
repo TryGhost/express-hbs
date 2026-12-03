@@ -1,16 +1,16 @@
 'use strict';
-var assert = require('assert');
-var path = require('path');
-var hbs = require('..');
-var H = require('./helpers');
+const assert = require('assert');
+const path = require('path');
+const hbs = require('..');
+const H = require('./helpers');
 
-describe('local template options', function () {
-  var dirname = path.join(__dirname, 'localTemplateOptions');
+describe('local template options', () => {
+  const dirname = path.join(__dirname, 'localTemplateOptions');
 
-  describe('express3', function () {
-    it('merges res.locals._templateOptions with the self._templateOptions', function (done) {
-      var instance = hbs.create();
-      var render = instance.express3({
+  describe('express3', () => {
+    it('merges res.locals._templateOptions with the self._templateOptions', (done) => {
+      const instance = hbs.create();
+      const render = instance.express3({
         restrictLayoutsTo: dirname,
       });
       instance.updateTemplateOptions({
@@ -21,7 +21,7 @@ describe('local template options', function () {
         },
       });
 
-      var locals = H.createLocals('express3', dirname, {
+      const locals = H.createLocals('express3', dirname, {
         _templateOptions: {
           data: {
             lastName: 'Mercury',
@@ -29,16 +29,16 @@ describe('local template options', function () {
         },
       });
 
-      render(path.join(dirname, 'template.hbs'), locals, function (err, html) {
+      render(path.join(dirname, 'template.hbs'), locals, (err, html) => {
         assert.ifError(err);
         assert.strictEqual(H.stripWs(html), H.stripWs('Hello, Freddy Mercury'));
         done(err);
       });
     });
 
-    it('removes _templateOptions from the locals data', function (done) {
-      var instance = hbs.create();
-      var render = instance.express3({
+    it('removes _templateOptions from the locals data', (done) => {
+      const instance = hbs.create();
+      const render = instance.express3({
         restrictLayoutsTo: dirname,
       });
       instance.updateTemplateOptions({
@@ -49,7 +49,7 @@ describe('local template options', function () {
         },
       });
 
-      var locals = H.createLocals('express3', dirname, {
+      const locals = H.createLocals('express3', dirname, {
         _templateOptions: {
           data: {
             lastName: 'Mercury',
@@ -57,7 +57,7 @@ describe('local template options', function () {
         },
       });
 
-      render(path.join(dirname, 'data-access-template.hbs'), locals, function (err, html) {
+      render(path.join(dirname, 'data-access-template.hbs'), locals, (err, html) => {
         assert.ifError(err);
         assert.strictEqual(H.stripWs(html), H.stripWs(''));
         done(err);
@@ -65,10 +65,10 @@ describe('local template options', function () {
     });
   });
 
-  describe('express4', function () {
-    it('merges res.locals._templateOptions with the self._templateOptions', function (done) {
-      var instance = hbs.create();
-      var render = instance.express4({
+  describe('express4', () => {
+    it('merges res.locals._templateOptions with the self._templateOptions', (done) => {
+      const instance = hbs.create();
+      const render = instance.express4({
         restrictLayoutsTo: dirname,
       });
       instance.updateTemplateOptions({
@@ -79,7 +79,7 @@ describe('local template options', function () {
         },
       });
 
-      var locals = H.createLocals('express4', dirname, {
+      const locals = H.createLocals('express4', dirname, {
         _templateOptions: {
           data: {
             lastName: 'Mercury',
@@ -87,16 +87,16 @@ describe('local template options', function () {
         },
       });
 
-      render(path.join(dirname, 'template.hbs'), locals, function (err, html) {
+      render(path.join(dirname, 'template.hbs'), locals, (err, html) => {
         assert.ifError(err);
         assert.strictEqual(H.stripWs(html), H.stripWs('Hello, Freddy Mercury'));
         done(err);
       });
     });
 
-    it('removes _templateOptions from the locals data', function (done) {
-      var instance = hbs.create();
-      var render = instance.express3({
+    it('removes _templateOptions from the locals data', (done) => {
+      const instance = hbs.create();
+      const render = instance.express3({
         restrictLayoutsTo: dirname,
       });
       instance.updateTemplateOptions({
@@ -107,7 +107,7 @@ describe('local template options', function () {
         },
       });
 
-      var locals = H.createLocals('express3', dirname, {
+      const locals = H.createLocals('express3', dirname, {
         _templateOptions: {
           data: {
             lastName: 'Mercury',
@@ -115,7 +115,7 @@ describe('local template options', function () {
         },
       });
 
-      render(path.join(dirname, 'data-access-template.hbs'), locals, function (err, html) {
+      render(path.join(dirname, 'data-access-template.hbs'), locals, (err, html) => {
         assert.ifError(err);
         assert.strictEqual(H.stripWs(html), H.stripWs(''));
         done(err);
