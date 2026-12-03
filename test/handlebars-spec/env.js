@@ -172,22 +172,32 @@ function setup(specDir, mode) {
       state.pending = [];
       state.checks = [];
       state.handled = new Set();
-      const result = fn.call(this);
-      if (isThenable(result)) await result;
+      // Everything the test started is waited for even once something has failed, so
+      // no render or check outlives its test. The first failure is reported.
+      let failure;
+      const attempt = async (run) => {
+        try {
+          await run();
+        } catch (err) {
+          if (!failure) failure = { err };
+        }
+      };
+      await attempt(() => fn.call(this));
       // A check can start further checks.
-      for (let i = 0; i < state.checks.length; i++) await state.checks[i];
+      for (let i = 0; i < state.checks.length; i++) await attempt(() => state.checks[i]);
       // A render no assertion consumed must still succeed, as it would have to with
       // stock Handlebars, where it throws synchronously.
       for (let i = 0; i < state.pending.length; i++) {
         const render = state.pending[i];
         if (state.handled.has(render)) continue;
-        try {
-          await render;
-        } catch (err) {
-          err.message = `A render the test did not assert on rejected: ${err.message}`;
-          throw err;
-        }
+        await attempt(() =>
+          render.catch((err) => {
+            err.message = `A render the test did not assert on rejected: ${err.message}`;
+            throw err;
+          }),
+        );
       }
+      if (failure) throw failure.err;
     };
   };
 

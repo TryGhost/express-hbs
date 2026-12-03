@@ -475,6 +475,19 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(create(), source)(context), '0=a^$;');
     });
 
+    it('keeps the output of an array its block empties, like the built-in each', () => {
+      const run = (env) => {
+        const items = [1];
+        env.registerHelper('clear', () => {
+          items.length = 0;
+          return 'X';
+        });
+        return env.compile('{{#each items}}{{clear}}{{else}}empty{{/each}}')({ items });
+      };
+      assert.equal(run(Handlebars.create()), 'X');
+      assert.equal(run(create().handlebars), 'X');
+    });
+
     it('advances an iterator as items render, like the built-in each', () => {
       // The block changes what the generator yields next.
       const run = (env) => {
