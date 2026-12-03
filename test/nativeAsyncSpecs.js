@@ -218,6 +218,18 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
+    it('joins and maps a SafeString wrapping async block output', async () => {
+      const hb = create();
+      hb.registerHelper('wrap', (options) =>
+        hbs.joinOutput(['[', new hbs.SafeString(options.fn()), ']']),
+      );
+      hb.registerHelper('upper', (options) =>
+        hbs.mapOutput(new hbs.SafeString(options.fn()), (s) => s.toUpperCase()),
+      );
+      const source = '{{#wrap}}{{later "a"}}{{/wrap}}{{#upper}}{{later "b"}}{{/upper}}';
+      assert.equal(await compile(hb, source)({}), '[a]B');
+    });
+
     it('converts each joinOutput part once, including symbols', async () => {
       let conversions = 0;
       const part = {
@@ -351,6 +363,47 @@ describe("asyncHelpers: 'native'", () => {
     it('calls a function context and iterates its result', async () => {
       const context = { items: () => ['a'] };
       assert.equal(await compile(create(), source)(context), '0=a^$;');
+    });
+
+    it('advances an iterator as items render, like the built-in each', () => {
+      // The block changes what the generator yields next.
+      const run = (env) => {
+        const state = { next: 'c' };
+        env.registerHelper('swap', () => {
+          state.next = 'd';
+        });
+        function* items() {
+          yield 'a';
+          yield 'b';
+          yield state.next;
+        }
+        return env.compile('{{#each items}}{{this}}{{#if @first}}{{swap}}{{/if}}{{/each}}')({
+          items: items(),
+        });
+      };
+      const expected = run(Handlebars.create());
+      assert.equal(run(create().handlebars), expected);
+    });
+
+    it('closes an iterator when its block throws', () => {
+      const hb = create();
+      hb.registerHelper('boom', () => {
+        throw new Error('boom');
+      });
+      let closed = false;
+      function* items() {
+        try {
+          yield 'a';
+          yield 'b';
+        } finally {
+          closed = true;
+        }
+      }
+      assert.throws(
+        () => compile(hb, '{{#each items}}{{boom}}{{/each}}')({ items: items() }),
+        /boom/,
+      );
+      assert.ok(closed);
     });
   });
 
