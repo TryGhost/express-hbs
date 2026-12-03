@@ -346,16 +346,18 @@ describe("asyncHelpers: 'native'", () => {
       }
     });
 
-    it('renders partials nested as deep as stock Handlebars without async helpers', () => {
+    it('renders nested partials without async helpers synchronously, like stock Handlebars', () => {
       const node = '[{{#if next}}{{> node next}}{{/if}}]';
       let chain = {};
-      for (let i = 1; i < 300; i++) chain = { next: chain };
+      // Not as deep as stock Handlebars can go: native templates use more stack per
+      // level (README).
+      for (let i = 1; i < 200; i++) chain = { next: chain };
       const stock = Handlebars.create();
       stock.registerPartial('node', node);
       const hb = setup(0);
       hb.registerPartial('node', node);
       const expected = stock.compile('{{> node this}}')(chain);
-      assert.equal(expected, '['.repeat(300) + ']'.repeat(300));
+      assert.equal(expected, '['.repeat(200) + ']'.repeat(200));
       // A string, not a promise.
       assert.equal(compile(hb, '{{> node this}}')(chain), expected);
     });
@@ -869,6 +871,45 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(signals[0].aborted, false);
       await template({});
       assert.notEqual(signals[4], signals[0]);
+    });
+
+    it('gives a render its own signal when it reuses @data from a failed render', async () => {
+      const { hb, calls } = setup();
+      let saved;
+      hb.registerHelper('save', (options) => {
+        saved = options.data;
+        return '';
+      });
+      await assert.rejects(Promise.resolve(compile(hb, '{{save}}{{fail}}')({})), /boom/);
+      let signal;
+      hb.registerHelper('signal', (options) => {
+        signal = options.signal;
+        return '';
+      });
+      const template = compile(hb, '{{signal}}{{record (slow "argument")}}');
+      await template({}, { data: saved });
+      assert.equal(signal.aborted, false);
+      assert.deepEqual(calls, ['argument']);
+    });
+
+    it("passes the caller's @data to the template as stock Handlebars does", () => {
+      const run = (env) => {
+        env.registerHelper('write', (options) => {
+          options.data.written = true;
+          return Object.keys(options.data).sort().join(',');
+        });
+        const data = { root: {}, foo: 'a' };
+        const out = env.compile('{{write}}|{{@_parent.foo}}|{{@foo}}')({}, { data });
+        return [out, data.written];
+      };
+      const stock = run(Handlebars.create());
+      const native = run(create().handlebars);
+      assert.deepEqual(native, stock);
+      assert.deepEqual(stock, ['foo,root,written||a', true]);
+      // Without root, Handlebars wraps the caller's data in a frame of its own.
+      const withoutRoot = (env) =>
+        env.compile('{{@_parent.foo}}|{{@foo}}')({}, { data: { foo: 'b' } });
+      assert.equal(withoutRoot(create().handlebars), withoutRoot(Handlebars.create()));
     });
 
     it('does not abort when a block helper catches the error', async () => {

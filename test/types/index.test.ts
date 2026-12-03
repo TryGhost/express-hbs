@@ -96,6 +96,10 @@ hbs.registerPromiseHelper('inferredOptions', async (_context, options) => {
   return options.notAnOption;
 });
 hbs.registerPromiseHelper('plainValue', (context) => context);
+hbs.registerHelper('registeredWithSignal', (url: string, options: hbs.HelperOptions) => {
+  const signal: AbortSignal | undefined = options.signal;
+  return signal?.aborted ? '' : url;
+});
 hbs.registerPromiseHelper('withSignal', async (url: string, options) => {
   const signal: AbortSignal | undefined = options.signal;
   return signal?.aborted ? '' : url;

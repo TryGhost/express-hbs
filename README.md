@@ -124,6 +124,15 @@ const html = await engine.compile('{{title}}')({ title: 'Hi' });
 Other instances keep the legacy types. If the mode is only known at runtime, use
 `hbs.create<hbs.AsyncHelpersMode>()`.
 
+Helpers registered with `registerHelper` take Handlebars' own types. To use
+`options.signal` in one, annotate `options` as `hbs.HelperOptions`:
+
+```ts
+engine.registerHelper('post', async (id: string, options: hbs.HelperOptions) =>
+  db.posts.find(id, { signal: options.signal }),
+);
+```
+
 ## Syntax
 
 To mark where a layout should insert page content:
@@ -396,7 +405,8 @@ What changes:
 
   A block helper that catches an error from its block, and renders something
   else, does not fail the render, so the signal is not aborted. A template that
-  a helper renders with `{ data: options.data }` shares the render's signal.
+  a helper renders while it runs, before its first `await`, shares the render's
+  signal; one it renders after an `await` gets a signal of its own.
 - A template with no async helpers renders synchronously; the compiled template
   returns a string. When something is async it returns a promise. This also
   applies to templates compiled with `hbs.handlebars.compile`.
@@ -408,6 +418,9 @@ What changes:
   even when a custom `onCompile` passes `data: false`, because the depth is
   tracked there.
 - A partial that includes itself overflows the stack, as with stock Handlebars.
+  Native templates use more stack per nested partial, so this happens sooner:
+  at a few hundred levels with Node's default stack size, against roughly twice
+  that for stock Handlebars.
   When it includes itself through async helpers or a promised partial name or
   context, the stack never overflows, so the render fails once partials are nested
   more than 1024 levels deep, with an error whose `code` is
