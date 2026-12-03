@@ -21,6 +21,10 @@ app.engine(
   }),
 );
 app.engine('html', hbs.express3());
+hbs.create().express4({ asyncHelpers: 'native' });
+hbs.create().express4({ asyncHelpers: 'legacy' });
+// @ts-expect-error asyncHelpers must be 'legacy' or 'native'
+hbs.create().express4({ asyncHelpers: true });
 
 // Helpers.
 hbs.registerHelper('link', function (text: string, options) {

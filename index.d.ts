@@ -44,6 +44,20 @@ declare namespace hbs {
      * `Infinity` disables the cap.
      */
     maxAsyncDepth?: number;
+    /**
+     * How async helpers are rendered. Defaults to `'legacy'`.
+     *
+     * - `'legacy'`: async helpers render placeholders that are replaced after the
+     *   template has rendered. Subexpressions and block conditions see the
+     *   placeholder, not the value.
+     * - `'native'`: any helper may return a promise, and templates wait for it
+     *   wherever its value is used, including subexpressions and block conditions.
+     *   Block output that contains async helpers is a promise, so block helpers
+     *   must combine and transform it with `joinOutput` and `mapOutput`. Sets up
+     *   the Handlebars environment for good; it can no longer be used in legacy
+     *   mode.
+     */
+    asyncHelpers?: 'legacy' | 'native';
     /** Override template compilation. */
     onCompile?: (exhbs: ExpressHbs, source: string, filename?: string) => CompiledTemplate;
   }
@@ -88,9 +102,9 @@ declare namespace hbs {
   type PromiseHelper = (this: any, context: any, options: Handlebars.HelperOptions) => unknown;
 
   /**
-   * Block output, such as the result of `options.fn()`. It is a string today; typed
-   * as possibly a promise so that block helpers written with `joinOutput` and
-   * `mapOutput` stay correct if block output becomes asynchronous.
+   * Block output, such as the result of `options.fn()`. With
+   * `asyncHelpers: 'native'`, block output that contains async helpers is a promise;
+   * otherwise it is a string.
    */
   type BlockOutput = string | Promise<string>;
 
@@ -129,8 +143,10 @@ declare namespace hbs {
      * `null`/`undefined` render as an empty string. It is called like a sync
      * helper, with the template params followed by `options`.
      *
-     * The result is only usable as output: subexpressions and block conditions
-     * such as `{{#if (helper)}}` see a placeholder string, not the resolved value.
+     * With the default `asyncHelpers: 'legacy'`, the result is only usable as
+     * output: subexpressions and block conditions such as `{{#if (helper)}}` see a
+     * placeholder string, not the resolved value. With `asyncHelpers: 'native'`
+     * they see the resolved value.
      *
      * @example
      * hbs.registerPromiseHelper('readFile', async function (filename, options) {

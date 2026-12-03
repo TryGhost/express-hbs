@@ -21,8 +21,8 @@ thresholds in `package.json`.
 ## Boundaries
 
 - Do not edit `pnpm-lock.yaml` by hand. Regenerate it with `pnpm install`.
-- Keep `lib/hbs.js` and `lib/resolver.js` CommonJS; this package does not use
-  ESM.
+- Keep `lib/hbs.js`, `lib/resolver.js`, and `lib/async-compiler.js` CommonJS;
+  this package does not use ESM.
 - Treat files under `test/views/**`, `test/issues/**`, and `example/views/**`
   as rendering fixtures. Seemingly odd whitespace, malformed markup, or partial
   names may be intentional test coverage.
@@ -38,3 +38,7 @@ thresholds in `package.json`.
   itself is being changed.
 - Add or update tests for layout resolution, partial loading, async helpers,
   template options, and caching changes.
+- `test/asyncSpecs.js` and `test/outputSpecs.js` run every spec against both
+  `asyncHelpers` engines (`'legacy'` and `'native'`). Add async helper specs
+  there so both engines stay covered; put native-only behavior in
+  `test/nativeAsyncSpecs.js`.

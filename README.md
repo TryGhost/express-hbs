@@ -68,6 +68,7 @@ hbs.express4({
   templateOptions: "{Object} options to pass to template()",
   beautify: "{Boolean} whether to pretty print HTML, see github.com/einars/js-beautify .jsbeautifyrc",
   maxAsyncDepth: "{Number} Max nesting depth of async helpers, defaults to 32. 0 or Infinity disables the cap",
+  asyncHelpers: "{String} 'legacy' (default) or 'native', see Native async helpers below",
 
   // override the default compile
   onCompile: function(exhbs, source, filename) {
@@ -287,7 +288,7 @@ in markup
   returns a placeholder that is replaced after rendering, so subexpressions and
   block conditions such as `{{#if (enabled)}}` or `{{upper (readFile 'a')}}`
   see the placeholder string, not the resolved value. Do that work inside the
-  helper instead.
+  helper instead, or use [native async helpers](#native-async-helpers).
 
 Use `registerAsyncHelper` for callback-style helpers. It does not wait for a
 returned promise, because an `async function (context, cb)` that calls `cb`
@@ -320,10 +321,75 @@ hbs.registerHelper('trimmed', function (options) {
 - `mapOutput(output, fn)` calls `fn` with the output as a string and returns
   what `fn` returns.
 
-Today block output is always a string, so these behave exactly like the string
-operations they replace. They exist so that block helpers keep working if block
-output becomes asynchronous, so their TypeScript return types allow a promise.
-Both work when destructured: `const { joinOutput, mapOutput } = hbs;`.
+By default block output is always a string, so these behave exactly like the
+string operations they replace. With [native async helpers](#native-async-helpers),
+block output that contains async helpers is a promise: `joinOutput` then returns
+a promise for the joined output, and `mapOutput` calls `fn` once the output has
+resolved and returns a promise for its result. Helpers written with them work
+with either engine. Both work when destructured:
+`const { joinOutput, mapOutput } = hbs;`.
+
+### Native async helpers
+
+Set `asyncHelpers: 'native'` to have templates wait for promises wherever a
+helper's value is used, instead of rendering placeholders and replacing them
+afterwards. It is off by default while it is new.
+
+```js
+var engine = hbs.create();
+
+app.engine('hbs', engine.express4({
+  partialsDir: __dirname + '/views/partials',
+  asyncHelpers: 'native',
+}));
+
+engine.registerHelper('post', async function (id) {
+  return db.posts.find(id);
+});
+```
+
+```
+{{#with (post 1)}}<h1>{{title}}</h1>{{/with}}
+{{#if (post 2)}}...{{/if}}
+```
+
+What changes:
+
+- Any helper may return a promise, including ones registered with
+  `registerHelper`. `registerAsyncHelper` and `registerPromiseHelper` keep
+  working.
+- Subexpressions, block conditions, hash values and partial contexts see the
+  resolved value, so `{{#if (enabled)}}` and `{{upper (readFile 'a')}}` work.
+- Async helpers run concurrently: a helper starts as soon as its arguments are
+  ready, without waiting for the helpers before it.
+- A template with no async helpers renders synchronously; the compiled template
+  returns a string. When something is async it returns a promise. This also
+  applies to templates compiled with `hbs.handlebars.compile`.
+- `maxAsyncDepth` works as before.
+
+What block helpers need to do differently:
+
+- Block output that contains async helpers is a promise. A block helper that
+  returns `options.fn(this)` or `options.inverse(this)` unchanged needs no
+  changes, and neither does one that wraps it: `new hbs.SafeString(options.fn(this))`.
+- A block helper that builds a string from block output must use
+  [`joinOutput` and `mapOutput`](#combining-and-transforming-block-output), or
+  be an `async` function that awaits `options.fn()`. Concatenating a promise
+  fails the render with an error that says so, and calling a string method on
+  it fails the render with a `TypeError`. Neither happens when the block contains no async
+  helpers, so test block helpers with an async helper inside their block.
+- A block helper registered with `registerAsyncHelper` calls `options.fn()` in
+  its own callback, outside the render. If that code throws, the exception is
+  uncaught rather than failing the render. Prefer promise helpers for block
+  helpers that render their block later.
+- A block can render after the block helper that called `options.fn()` has
+  moved on, for example in a loop that reuses one data frame. Its `@data` is
+  copied when it is deferred, but anything else the helper changes on shared
+  objects after calling `options.fn()` may be seen by the block.
+
+Native mode sets up the Handlebars environment for good. An instance in native
+mode cannot be switched back with `asyncHelpers: 'legacy'`; use separate
+instances (`hbs.create()`) for each mode.
 
 
 ## i18n support
