@@ -148,6 +148,22 @@ describe("asyncHelpers: 'native'", () => {
         '{{#*inline "item"}}<{{later this}}>{{/inline}}{{#each items}}{{> item}}{{/each}}';
       assert.equal(await compile(hb, source)({ items: ['a', 'b'] }), '<a><b>');
     });
+
+    it('keeps inline partials in scope for blocks that render later', async () => {
+      const hb = create();
+      hb.registerHelper('afterAwait', async function (options) {
+        await delay(1);
+        return options.fn(this);
+      });
+      hb.registerPartial('x', 'G');
+      const source =
+        '{{#*inline "y"}}<{{later "y"}}>{{/inline}}' +
+        '{{#if (later true)}}{{> y}}{{/if}}{{#afterAwait}}{{> y}}{{/afterAwait}}|' +
+        // An inline partial defined in a block shadows "x" in that block only.
+        '{{#if (later true)}}{{#*inline "x"}}I{{/inline}}{{> x}}{{/if}}' +
+        '{{#afterAwait}}{{> x}}{{/afterAwait}}{{> x}}';
+      assert.equal(await compile(hb, source)({}), '<y><y>|IGG');
+    });
     it('waits for a promised dynamic partial name and promised partial hash values', async () => {
       const hb = create();
       hb.registerPartial('card', '{{post.title}}|{{kind}}');
