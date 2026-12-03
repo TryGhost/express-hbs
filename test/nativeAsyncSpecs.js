@@ -436,6 +436,196 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(hb, source)({ items: { a: 1, b: 2, c: 3 } }), '0f:a;1:b;2l:c;');
     });
 
+    describe('compared with the built-in each', () => {
+      // Renders `items` with stock Handlebars and with native mode, recording how
+      // `each` reads it: arrays and plain objects go through a Proxy that logs property
+      // reads, `in` checks and key listings, and iterators log their calls. Output,
+      // errors and the log must match. `step` runs in the block for every item and may
+      // change `items`.
+      const source =
+        '{{#each items}}{{@key}}.{{@index}}{{#if @first}}F{{/if}}{{#if @last}}L{{/if}}' +
+        '={{value this}}{{step @index}};{{else}}E{{/each}}';
+
+      function iterable(log, values, extra = {}) {
+        return {
+          [Symbol.iterator]() {
+            log.push('iterator');
+            let i = 0;
+            return {
+              next() {
+                log.push(`next ${i}`);
+                return i < values.length ? { value: values[i++], done: false } : { done: true };
+              },
+              get return() {
+                log.push('get return');
+                return extra.return;
+              },
+            };
+          },
+        };
+      }
+
+      function* generator(log) {
+        try {
+          yield 'a';
+          yield 'b';
+          yield 'c';
+        } finally {
+          log.push('closed');
+        }
+      }
+
+      const boom = (at) => (items, index) => {
+        if (index === at) throw new Error('boom');
+      };
+
+      // [name, (log) => items, step]
+      const cases = [
+        ['an empty array', () => []],
+        ['an array', () => ['a', 'b', 'c']],
+        ['a sparse array', () => Object.assign([], { 0: 'a', 2: 'c' })],
+        ['an array of holes', () => Object.assign([], { length: 2 })],
+        ['an array with its own forEach', () => Object.assign(['a', 'b'], { forEach: null })],
+        ['an array with extra properties', () => Object.assign(['a'], { x: 'b' })],
+        ['a frozen array', () => Object.freeze(['a', 'b'])],
+        ['an Array subclass', () => class extends Array {}.from(['a', 'b'])],
+        ['an array a block appends to', () => ['a', 'b'], (items, i) => i === 0 && items.push('z')],
+        [
+          'an array a block shortens',
+          () => ['a', 'b', 'c'],
+          (items, i) => i === 0 && (items.length = 1),
+        ],
+        ['an array a block empties', () => ['a'], (items) => (items.length = 0)],
+        [
+          'an array a block deletes from',
+          () => ['a', 'b', 'c'],
+          (items, i) => i === 0 && delete items[1],
+        ],
+        ['an array whose block throws', () => ['a', 'b'], boom(1)],
+        ['an empty object', () => ({})],
+        ['an object', () => ({ x: 'a', y: 'b' })],
+        ['an object with numeric keys', () => ({ b: 'b', 1: 'x', 0: 'y' })],
+        [
+          'an object with getters',
+          (log) => ({
+            get x() {
+              log.push('getter x');
+              return 'a';
+            },
+            y: 'b',
+          }),
+        ],
+        [
+          'an object a block deletes from',
+          () => ({ x: 'a', y: 'b', z: 'c' }),
+          (items, i) => i === 0 && delete items.z,
+        ],
+        ['an object a block adds to', () => ({ x: 'a' }), (items) => (items.y = 'b')],
+        [
+          'an object with inherited keys',
+          () => Object.assign(Object.create({ inherited: 'i' }), { x: 'a' }),
+        ],
+        ['a null-prototype object', () => Object.assign(Object.create(null), { x: 'a' })],
+        ['an array-like object', () => ({ length: 1, 0: 'a' })],
+        ['a Map', () => new Map([['k', 'v']])],
+        ['a Set', () => new Set(['a', 'b'])],
+        ['an empty Set', () => new Set()],
+        ['a typed array', () => new Uint8Array([1, 2])],
+        ['a generator', (log) => generator(log)],
+        ['a generator whose block throws', (log) => generator(log), boom(1)],
+        ['an iterable', (log) => iterable(log, ['a', 'b'])],
+        ['an empty iterable', (log) => iterable(log, [])],
+        [
+          'an iterable whose block throws',
+          (log) => iterable(log, ['a', 'b', 'c'], { return: () => log.push('return') }),
+          boom(0),
+        ],
+        [
+          'an iterable whose return throws',
+          (log) =>
+            iterable(log, ['a', 'b'], {
+              return() {
+                throw new Error('return');
+              },
+            }),
+          boom(0),
+        ],
+        ['an object with a non-function iterator', () => ({ [Symbol.iterator]: 1 })],
+        ['a function', () => () => ['a', 'b']],
+        ['a string', () => 'ab'],
+        ['zero', () => 0],
+        ['a number', () => 1],
+        ['true', () => true],
+        ['null', () => null],
+        ['undefined', () => undefined],
+      ];
+
+      const logged = (log, target) =>
+        new Proxy(target, {
+          // Native mode checks helper arguments for a `then` method.
+          get: (t, key, receiver) => {
+            if (key !== 'then') log.push(`get ${String(key)}`);
+            return Reflect.get(t, key, receiver);
+          },
+          has: (t, key) => {
+            log.push(`has ${String(key)}`);
+            return Reflect.has(t, key);
+          },
+          ownKeys: (t) => {
+            log.push('ownKeys');
+            return Reflect.ownKeys(t);
+          },
+          getOwnPropertyDescriptor: (t, key) => {
+            log.push(`descriptor ${String(key)}`);
+            return Reflect.getOwnPropertyDescriptor(t, key);
+          },
+        });
+
+      async function run(env, make, step, value) {
+        const log = [];
+        const target = make(log);
+        const isObject = target !== null && typeof target === 'object';
+        const proto = isObject && Object.getPrototypeOf(target);
+        const proxied =
+          isObject && (Array.isArray(target) || proto === Object.prototype || proto === null)
+            ? logged(log, target)
+            : target;
+        env.registerHelper('value', value);
+        env.registerHelper('step', (index) => {
+          if (step) step(target, index);
+          return '';
+        });
+        let out;
+        try {
+          out = await env.compile(source)({ items: proxied });
+        } catch (err) {
+          out = `throws ${err.message}`;
+        }
+        return { out, log };
+      }
+
+      const identity = (value) => value;
+      for (const [name, make, step] of cases) {
+        it(`renders ${name} the same`, async () => {
+          const expected = await run(Handlebars.create(), make, step, identity);
+          assert.deepEqual(await run(create().handlebars, make, step, identity), expected);
+          // With async content in every item.
+          assert.deepEqual(
+            await run(create().handlebars, make, step, (value) => delay(1, value)),
+            expected,
+          );
+        });
+      }
+
+      it('renders with trackIds the same', () => {
+        const source = '{{#each rows as |row i|}}{{#with row.name}}{{this}}{{/with}}{{i}}{{/each}}';
+        const context = { rows: [{ name: 'a' }, { name: 'b' }] };
+        const expected = Handlebars.create().compile(source, { trackIds: true })(context);
+        const actual = create().handlebars.compile(source, { trackIds: true })(context);
+        assert.equal(actual, expected);
+      });
+    });
+
     it('needs an argument, like the built-in each', () => {
       assert.throws(() => compile(create(), '{{#each}}x{{/each}}')({}), {
         message: 'Must pass iterator to #each',
