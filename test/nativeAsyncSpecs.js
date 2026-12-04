@@ -296,6 +296,31 @@ describe("asyncHelpers: 'native'", () => {
       }
     });
 
+    it('reports its own file name to each render that fails with a shared error at once', async () => {
+      const hb = create();
+      const shared = new Error('shared failure');
+      // Both renders wait on one promise, so they fail in the same turn.
+      let fail;
+      const failed = new Promise((resolve, reject) => {
+        fail = () => reject(shared);
+      });
+      let waiting = 0;
+      hb.registerHelper('fail', () => {
+        if (++waiting === 2) setImmediate(fail);
+        return failed;
+      });
+      // The message each callback sees when it is called.
+      const seen = await Promise.all(
+        ['contentFor.hbs', 'contentForAgain.hbs'].map(
+          (file) => new Promise((resolve) => render(hb, file, {}, (err) => resolve(err.message))),
+        ),
+      );
+      assert.deepEqual(seen, [
+        '[contentFor.hbs] shared failure',
+        '[contentForAgain.hbs] shared failure',
+      ]);
+    });
+
     it('prefixes an async string rejection with the file name, as for a sync throw', (done) => {
       const hb = create();
       hb.registerHelper('fail', () => Promise.reject('content failed'));
