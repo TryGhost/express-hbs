@@ -1173,6 +1173,23 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await denied, '[]');
     });
 
+    it('keeps the prototype access settings of each render for an async helper', async () => {
+      const hb = create();
+      let open;
+      const gate = new Promise((resolve) => (open = resolve));
+      hb.registerHelper('inherited', async (obj, options) => {
+        await gate;
+        return options.lookupProperty(obj, 'inherited');
+      });
+      const template = compile(hb, '[{{inherited obj}}]');
+      const obj = Object.create({ inherited: 'x' });
+      const denied = template({ obj }, { allowedProtoProperties: { inherited: false } });
+      const allowed = template({ obj }, { allowedProtoProperties: { inherited: true } });
+      open();
+      assert.equal(await denied, '[]');
+      assert.equal(await allowed, '[x]');
+    });
+
     it('gives a render its own signal when it reuses @data from a failed render', async () => {
       const { hb, calls } = setup();
       let saved;
@@ -1366,6 +1383,56 @@ describe("asyncHelpers: 'native'", () => {
       assert.equal(await compile(hb, '{{#unused}}{{later "a"}}{{/unused}}')({}), 'kept');
       await delay(5);
       assert.equal(mapped, 0);
+    });
+
+    it('waits for a promise a mapOutput function returns', async () => {
+      const hb = create();
+      blockHelper(hb, 'upper', (out) =>
+        hb.mapOutput(out, async (s) => {
+          await delay(1);
+          return s.toUpperCase();
+        }),
+      );
+      assert.equal(await compile(hb, '{{#upper}}b{{/upper}}')({}), 'B');
+      assert.equal(await compile(hb, '{{#upper}}{{later "a"}}b{{/upper}}')({}), 'AB');
+    });
+
+    it('fails the render when a mapOutput function rejects, and reports it once', async () => {
+      const hb = create();
+      blockHelper(hb, 'broken', (out) =>
+        hb.mapOutput(out, async () => {
+          await delay(1);
+          throw new Error('async map failed');
+        }),
+      );
+      const unhandled = [];
+      const onUnhandled = (reason) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        await assert.rejects(
+          Promise.resolve(compile(hb, '{{#broken}}{{later "a"}}{{/broken}}')({})),
+          /async map failed/,
+        );
+        await delay(10);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+      assert.deepEqual(unhandled, []);
+    });
+
+    it('converts every joinOutput part once, also one between resolved and pending output', async () => {
+      const hb = create();
+      let conversions = 0;
+      const part = {
+        toString: () => `part${++conversions}`,
+      };
+      hb.registerHelper('join', async function (options) {
+        const first = options.fn(this);
+        await first;
+        return hb.joinOutput([first, part, options.fn(this)]);
+      });
+      assert.equal(await compile(hb, '{{#join}}{{later "a"}}{{/join}}')({}), 'apart1a');
+      assert.equal(conversions, 1);
     });
 
     it('does not report a failure in output that a helper discards as unhandled', async () => {

@@ -347,7 +347,8 @@ string operations they replace. With [native async helpers](#native-async-helper
 block output that contains async helpers is pending: `joinOutput` then returns
 pending output for the joined result, and `mapOutput` returns pending output for
 `fn`'s result, calling `fn` once the output has resolved and something uses the
-result. Only block output is waited for: another promise passed to them is
+result. `fn` may also return a promise, e.g. be an `async` function: the render
+waits for it. Only block output is waited for: another promise passed to them is
 converted to a string straight away.
 Helpers written with them work with either engine. Both work when destructured:
 `const { joinOutput, mapOutput } = hbs;`.
