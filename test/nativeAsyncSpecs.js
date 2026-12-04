@@ -88,6 +88,18 @@ describe("asyncHelpers: 'native'", () => {
       hbs.create().express4({ asyncHelpers: 'legacy' });
     });
 
+    it('keeps the mode when express4() is called again without asyncHelpers', () => {
+      const native = hbs.create();
+      native.express4({ asyncHelpers: 'native' });
+      native.express4({ partialsDir: dirname });
+      assert.equal(native._options.asyncHelpers, 'native');
+      assert.ok(asyncCompiler.isInstalled(native.handlebars));
+      const legacy = hbs.create();
+      legacy.express4();
+      legacy.express4({ partialsDir: dirname });
+      assert.equal(legacy._options.asyncHelpers, 'legacy');
+    });
+
     it('refuses native mode on a Handlebars environment another instance shares', () => {
       const a = hbs.create();
       const b = hbs.create();
@@ -250,7 +262,16 @@ describe("asyncHelpers: 'native'", () => {
       const hb = create();
       hb.registerHelper('fail', () => Promise.reject(new Error('content failed')));
       render(hb, 'contentFor.hbs', {}, (err) => {
-        assert.equal(err && err.message, 'content failed');
+        assert.equal(err && err.message, '[contentFor.hbs] content failed');
+        done();
+      });
+    });
+
+    it('prefixes an async string rejection with the file name, as for a sync throw', (done) => {
+      const hb = create();
+      hb.registerHelper('fail', () => Promise.reject('content failed'));
+      render(hb, 'contentFor.hbs', {}, (err) => {
+        assert.equal(err, '[contentFor.hbs] content failed');
         done();
       });
     });

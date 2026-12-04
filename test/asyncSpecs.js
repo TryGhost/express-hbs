@@ -53,6 +53,10 @@ function requestAll(app, users, cb) {
     return hb;
   }
 
+  // The error message a failed render reports. Native mode prefixes errors from async
+  // helpers with the template's file name, as both modes do for synchronous errors.
+  const asyncError = (file, message) => (mode === 'native' ? `[${file}] ${message}` : message);
+
   describe(`${mode} engine:`, () => {
     describe('async', () => {
       it('should render all async helpers', (done) => {
@@ -243,7 +247,7 @@ function requestAll(app, users, cb) {
           throw new Error('rejected');
         });
         render(hb, 'error.hbs', {}, (err, html) => {
-          assert.equal(err && err.message, 'rejected');
+          assert.equal(err && err.message, asyncError('error.hbs', 'rejected'));
           assert.equal(html, undefined);
           done();
         });
@@ -260,7 +264,10 @@ function requestAll(app, users, cb) {
           });
           render(hb, 'error.hbs', {}, (err, html) => {
             assert.ok(err instanceof Error);
-            assert.equal(err.message, 'Async helper failed with ' + String(reason));
+            assert.equal(
+              err.message,
+              asyncError('error.hbs', 'Async helper failed with ' + String(reason)),
+            );
             assert.equal(html, undefined);
             done();
           });
@@ -276,7 +283,7 @@ function requestAll(app, users, cb) {
           throw new Error('thrown');
         });
         render(hb, 'error.hbs', {}, (err) => {
-          assert.equal(err && err.message, 'thrown');
+          assert.equal(err && err.message, asyncError('error.hbs', 'thrown'));
           done();
         });
       });
@@ -323,7 +330,7 @@ function requestAll(app, users, cb) {
         });
         render(hb, 'legacy.hbs', {}, (err) => {
           assert.ok(err instanceof Error);
-          assert.equal(err.message, 'Async helper failed with undefined');
+          assert.equal(err.message, asyncError('legacy.hbs', 'Async helper failed with undefined'));
           done();
         });
       });
@@ -616,7 +623,7 @@ function requestAll(app, users, cb) {
                 capture.restore();
                 try {
                   assert.ok(err);
-                  assert.equal(err.message, 'inner failure');
+                  assert.equal(err.message, asyncError('boomSlow.hbs', 'inner failure'));
                   assert.deepEqual(capture.unhandled, []);
                 } catch (e) {
                   return done(e);

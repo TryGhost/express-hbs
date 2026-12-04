@@ -68,7 +68,7 @@ hbs.express4({
   templateOptions: "{Object} options to pass to template()",
   beautify: "{Boolean} whether to pretty print HTML, see github.com/einars/js-beautify .jsbeautifyrc",
   maxAsyncDepth: "{Number} Max nesting depth of async helpers, defaults to 32. 0 or Infinity disables the cap",
-  asyncHelpers: "{String} 'legacy' (default) or 'native' (beta), see Native async helpers below",
+  asyncHelpers: "{String} 'legacy' (default; when left out, an instance keeps its mode) or 'native' (beta), see Native async helpers below",
 
   // override the default compile
   onCompile: function(exhbs, source, filename) {
@@ -378,6 +378,9 @@ engine.registerHelper('post', async function (id) {
 {{#with (post 1)}}<h1>{{title}}</h1>{{/with}}
 {{#if (post 2)}}...{{/if}}
 ```
+
+Calling `express4()` again without `asyncHelpers` keeps the instance's mode, so
+other options can be changed later.
 
 In TypeScript, create the instance with `hbs.create<'native'>()`. The default
 instance and `hbs.create()` are typed for legacy mode, so passing
