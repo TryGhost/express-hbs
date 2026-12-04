@@ -64,3 +64,6 @@ typings/
 .DS_Store
 
 # Express-hbs Custom
+
+# Handlebars checkout for test/handlebars-spec
+.handlebars-spec/
