@@ -176,8 +176,9 @@ declare namespace hbs {
 
   /**
    * Block output, such as the result of `options.fn()`. With
-   * `asyncHelpers: 'native'`, block output that contains async helpers is a promise;
-   * otherwise it is a string.
+   * `asyncHelpers: 'native'`, block output that contains async helpers is pending
+   * output: it has the methods of a promise and can be awaited, but is not a
+   * `Promise` instance. Otherwise it is a string.
    */
   type BlockOutput = string | Promise<string>;
 

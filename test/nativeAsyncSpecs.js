@@ -1266,6 +1266,159 @@ describe("asyncHelpers: 'native'", () => {
     });
   });
 
+  describe('pending output', () => {
+    // A block helper that hands its block output to `use` and renders what it returns.
+    function blockHelper(hb, name, use) {
+      hb.registerHelper(name, function (options) {
+        return use(options.fn(this));
+      });
+    }
+
+    it('is awaitable block output, not a Promise, while a render returns a Promise', async () => {
+      const hb = create();
+      let output;
+      blockHelper(hb, 'keep', (out) => (output = out));
+      const result = compile(hb, '{{#keep}}{{later "a"}}{{/keep}}')({});
+      assert.ok(result instanceof Promise);
+      assert.ok(!(output instanceof Promise));
+      assert.equal(typeof output.then, 'function');
+      assert.equal(await output, 'a');
+      assert.equal(await output.catch(() => 'failed'), 'a');
+      let settled = false;
+      assert.equal(
+        await output.finally(() => {
+          settled = true;
+        }),
+        'a',
+      );
+      assert.ok(settled);
+      assert.equal(await Promise.all([output, Promise.resolve(output)]).then(String), 'a,a');
+      assert.equal(await result, 'a');
+    });
+
+    it('resolves output used in several places once, with the same result', async () => {
+      const hb = create();
+      let calls = 0;
+      hb.registerHelper('count', (value) => {
+        calls++;
+        return delay(1, value);
+      });
+      let mapped = 0;
+      blockHelper(hb, 'twice', (out) => {
+        const upper = hb.mapOutput(out, (s) => {
+          mapped++;
+          return s.toUpperCase();
+        });
+        return hb.joinOutput([out, '|', upper, '|', upper, '|', out]);
+      });
+      assert.equal(await compile(hb, '{{#twice}}{{count "a"}}{{/twice}}')({}), 'a|A|A|a');
+      assert.equal(calls, 1);
+      assert.equal(mapped, 1);
+    });
+
+    it('gives the same value to every then() and every await', async () => {
+      const hb = create();
+      let output;
+      blockHelper(hb, 'keep', (out) => (output = out));
+      await compile(hb, '{{#keep}}{{later "a"}}{{/keep}}')({});
+      const values = await Promise.all([output, output.then((s) => s), output]);
+      assert.deepEqual(values, ['a', 'a', 'a']);
+    });
+
+    it('fails the render when a mapOutput function throws, once', async () => {
+      const hb = create();
+      let calls = 0;
+      blockHelper(hb, 'broken', (out) => {
+        const mapped = hb.mapOutput(out, () => {
+          calls++;
+          throw new Error('map failed');
+        });
+        return hb.joinOutput([mapped, mapped]);
+      });
+      await assert.rejects(
+        Promise.resolve(compile(hb, '{{#broken}}{{later "a"}}{{/broken}}')({})),
+        /map failed/,
+      );
+      assert.equal(calls, 1);
+    });
+
+    it('waits for output that resolves to more pending output, at any depth', async () => {
+      const hb = create();
+      hb.registerHelper('nest', async function (options) {
+        await delay(1);
+        return options.fn(this);
+      });
+      const source =
+        '{{#nest}}1{{#nest}}2{{later "3"}}{{#nest}}{{later "4"}}5{{/nest}}{{/nest}}{{/nest}}';
+      assert.equal(await compile(hb, source)({}), '12345');
+    });
+
+    it('runs a mapOutput function only when its output is used', async () => {
+      const hb = create();
+      let mapped = 0;
+      blockHelper(hb, 'unused', (out) => {
+        hb.mapOutput(out, (s) => {
+          mapped++;
+          return s;
+        });
+        return 'kept';
+      });
+      assert.equal(await compile(hb, '{{#unused}}{{later "a"}}{{/unused}}')({}), 'kept');
+      await delay(5);
+      assert.equal(mapped, 0);
+    });
+
+    it('does not report a failure in output that a helper discards as unhandled', async () => {
+      const hb = create();
+      hb.registerHelper('failLater', async () => {
+        await delay(5);
+        throw new Error('discarded failure');
+      });
+      blockHelper(hb, 'discard', (out) => {
+        void hb.mapOutput(out, (s) => s);
+        return 'kept';
+      });
+      const unhandled = [];
+      const onUnhandled = (reason) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const source = '{{#discard}}{{failLater}}{{/discard}}';
+        assert.equal(await compile(hb, source)({}), 'kept');
+        await delay(20);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+      assert.deepEqual(unhandled, []);
+    });
+
+    it('creates no promise of its own for output that is not awaited', async () => {
+      const hb = create();
+      // Resolved promises: an async helper call costs its own promise and one subscription.
+      hb.registerHelper('now', (value) => Promise.resolve(value));
+      const template = compile(hb, '{{now 1}}{{{now 2}}}{{#if (now true)}}{{now 3}}{{/if}}');
+      await template({});
+      const { createHook } = require('async_hooks');
+      let promises = 0;
+      const hook = createHook({
+        init(id, type) {
+          if (type === 'PROMISE') promises++;
+        },
+      });
+      hook.enable();
+      let result;
+      try {
+        result = await template({});
+      } finally {
+        hook.disable();
+      }
+      assert.equal(result, '123');
+      // 21 at the time of writing: the helpers' own promises, one subscription to each,
+      // the wait for the #if argument, and the render's promise. Turning every pending
+      // value into its own chain of promises, as an earlier version did, took 83.
+      assert.ok(promises <= 25, `${promises} promises`);
+    });
+  });
+
   describe('block helpers', () => {
     it('freezes @data for blocks that render after the helper loop moved on', async () => {
       const hb = create();

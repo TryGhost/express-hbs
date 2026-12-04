@@ -344,10 +344,11 @@ hbs.registerHelper('trimmed', function (options) {
 
 By default block output is always a string, so these behave exactly like the
 string operations they replace. With [native async helpers](#native-async-helpers-beta),
-block output that contains async helpers is a promise: `joinOutput` then returns
-a promise for the joined output, and `mapOutput` calls `fn` once the output has
-resolved and returns a promise for its result. Only block output is waited
-for: another promise passed to them is converted to a string straight away.
+block output that contains async helpers is pending: `joinOutput` then returns
+pending output for the joined result, and `mapOutput` returns pending output for
+`fn`'s result, calling `fn` once the output has resolved and something uses the
+result. Only block output is waited for: another promise passed to them is
+converted to a string straight away.
 Helpers written with them work with either engine. Both work when destructured:
 `const { joinOutput, mapOutput } = hbs;`.
 
@@ -431,12 +432,15 @@ What changes:
 
 What block helpers need to do differently:
 
-- Block output that contains async helpers is a promise. A block helper that
+- Block output that contains async helpers is pending output: a thenable, so it
+  can be awaited and has `then`, `catch` and `finally`, but it is not a `Promise`
+  (`instanceof Promise` is false). It is resolved once something waits for it,
+  which keeps the cost of async helpers low. A block helper that
   returns `options.fn(this)` or `options.inverse(this)` unchanged needs no
   changes, and neither does one that wraps it: `new hbs.SafeString(options.fn(this))`.
 - A block helper that builds a string from block output must use
   [`joinOutput` and `mapOutput`](#combining-and-transforming-block-output), or
-  be an `async` function that awaits `options.fn()`. Concatenating a promise
+  be an `async` function that awaits `options.fn()`. Concatenating pending output
   fails the render with an error that says so, and calling a string method on
   it fails the render with a `TypeError`. Neither happens when the block contains no async
   helpers, so test block helpers with an async helper inside their block.
