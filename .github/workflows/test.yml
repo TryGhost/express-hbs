@@ -36,10 +36,34 @@ jobs:
       - name: Run tests with coverage
         run: pnpm coverage
 
+  handlebars-spec:
+    # Handlebars' own spec suite against asyncHelpers: 'native'; see test/handlebars-spec.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: Handlebars spec (native async helpers)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: handlebars-lang/handlebars.js
+          # v4.7.10; must match HANDLEBARS_SPEC_REF in test/handlebars-spec/run.js
+          ref: 45ce15255e0f430ac6d19742b18e316b7539264e
+          path: .handlebars-spec
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:handlebars-spec
+
   required-checks-pass:
     name: Required checks pass
     if: always()
-    needs: [build]
+    needs: [build, handlebars-spec]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
