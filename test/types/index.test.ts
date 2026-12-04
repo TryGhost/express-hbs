@@ -21,25 +21,25 @@ app.engine(
   }),
 );
 app.engine('html', hbs.express3());
-hbs.create().express4({ asyncHelpers: 'legacy' });
+hbs.create({ asyncHelpers: 'legacy' }).express4();
 // @ts-expect-error asyncHelpers must be 'legacy' or 'native'
-hbs.create().express4({ asyncHelpers: true });
-// @ts-expect-error native mode needs an instance typed for it: hbs.create<'native'>()
-hbs.create().express4({ asyncHelpers: 'native' });
+hbs.create({ asyncHelpers: true });
+// @ts-expect-error asyncHelpers is set by create(), not express4()
+hbs.create().express4({ asyncHelpers: 'legacy' });
 
 // Native mode: templates may return a promise.
-const native = hbs.create<'native'>();
+const native = hbs.create({ asyncHelpers: 'native' });
 native.express4({
-  asyncHelpers: 'native',
   maxAsyncDepth: 0,
   onCompile(exhbs, source) {
     return exhbs.handlebars.compile(source, { preventIndent: true });
   },
 });
-// @ts-expect-error an instance typed for native mode must set asyncHelpers: 'native'
 native.express4();
 // @ts-expect-error the handlebars option is not supported in native mode
-native.express4({ asyncHelpers: 'native', handlebars: Handlebars.create() });
+native.express4({ handlebars: Handlebars.create() });
+// @ts-expect-error asyncHelpers is set by create(), not express4()
+native.express4({ asyncHelpers: 'native' });
 const nativeTpl = native.compile('{{x}}', 'x.hbs');
 const nativeOut: string | Promise<string> = nativeTpl({ x: 1 });
 const nativeFile: string | undefined = nativeTpl.__filename;
@@ -49,22 +49,20 @@ const envOut: string | Promise<string> = native.handlebars.compile('{{x}}')({ x:
 // @ts-expect-error a native template may return a promise
 native.handlebars.compile('{{x}}')({ x: 1 }).trim();
 native.handlebars.registerHelper('later', async (value: unknown) => value);
-const nativeEngine: hbs.Engine = native.express4({ asyncHelpers: 'native' });
+const nativeEngine: hbs.Engine = native.express4({ viewsDir: __dirname });
 // A mode chosen at runtime gets both shapes.
-const either = hbs.create<hbs.AsyncHelpersMode>();
-either.express4({ asyncHelpers: process.env.NATIVE ? 'native' : 'legacy' });
 const mode: hbs.AsyncHelpersMode = process.env.NATIVE ? 'native' : 'legacy';
-either.express4({ asyncHelpers: mode });
-either.express4({ handlebars: Handlebars.create() });
-// @ts-expect-error the handlebars option is not supported in native mode
-either.express4({ asyncHelpers: 'native', handlebars: Handlebars.create() });
+const either: hbs.ExpressHbs<hbs.AsyncHelpersMode> = hbs.create({ asyncHelpers: mode });
+either.express4();
+// @ts-expect-error a runtime mode may be native, whose templates may return a promise
+const eitherString: string = either.compile('{{x}}')({});
 const eitherOut: string | Promise<string> = either.compile('{{x}}')({});
 // Native templates, compiled or as source, register as partials.
 native.handlebars.registerPartial('p', native.handlebars.compile('Hi'));
 native.handlebars.registerPartial({ q: '{{x}}', r: native.handlebars.compile('{{x}}') });
 // @ts-expect-error a partial is a template or its source
 native.handlebars.registerPartial('p', 1);
-void [nativeOut, nativeFile, nativeString, envOut, nativeEngine, eitherOut];
+void [nativeOut, nativeFile, nativeString, envOut, nativeEngine, eitherOut, eitherString];
 
 // Helpers.
 hbs.registerHelper('link', function (text: string, options) {
@@ -179,8 +177,10 @@ const legacyOptions: hbs.Options = { extname: '.hbs', handlebars: Handlebars.cre
 interface AppOptions extends hbs.Options {
   appName: string;
 }
-const appOptions: AppOptions = { appName: 'x', asyncHelpers: 'legacy' };
+const appOptions: AppOptions = { appName: 'x' };
 hbs.express4(appOptions);
-const nativeOptions: hbs.Options<'native'> = { asyncHelpers: 'native' };
+const nativeOptions: hbs.Options<'native'> = { maxAsyncDepth: 8 };
+const createOptions: hbs.CreateOptions = { asyncHelpers: mode };
+hbs.create(createOptions);
 native.express4(nativeOptions);
 void legacyOptions;

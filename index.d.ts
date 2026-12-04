@@ -85,39 +85,39 @@ declare namespace hbs {
   }
 
   /**
-   * Options that depend on the `asyncHelpers` mode. In TypeScript, an instance's mode
-   * is its type parameter: `hbs.create<'native'>()` for native mode.
+   * Options that depend on the instance's `asyncHelpers` mode, which is set by
+   * `hbs.create({ asyncHelpers })`.
    */
   type ModeOptions<M extends AsyncHelpersMode> = [M] extends ['native']
     ? {
-        /**
-         * `'native'` (beta): any helper may return a promise, and templates wait for
-         * it wherever its value is used, including subexpressions and block
-         * conditions. Templates return a promise when anything in them is async, and
-         * so does block output, so block helpers must combine and transform it with
-         * `joinOutput` and `mapOutput`. Uses the instance's own Handlebars
-         * environment and sets it up for good, so it can't be combined with the
-         * `handlebars` option or switched back to legacy mode. Decorators other than
-         * inline partials are not supported.
-         */
-        asyncHelpers: 'native';
         /** Not supported with `asyncHelpers: 'native'`. */
         handlebars?: never;
       }
     : [M] extends ['legacy']
       ? {
-          /**
-           * How async helpers are rendered. Defaults to `'legacy'`: async helpers render
-           * placeholders that are replaced after the template has rendered, and
-           * subexpressions and block conditions see the placeholder, not the value. For
-           * `'native'`, create the instance with `hbs.create<'native'>()`.
-           */
-          asyncHelpers?: 'legacy';
           /** Handlebars module to use instead of the bundled instance. */
           handlebars?: HandlebarsEnvironment;
         }
       : // The mode, when it is only known at runtime: either shape.
         ModeOptions<'native'> | ModeOptions<'legacy'>;
+
+  /** Options for `hbs.create()`. */
+  interface CreateOptions<M extends AsyncHelpersMode = AsyncHelpersMode> {
+    /**
+     * How async helpers are rendered. Defaults to `'legacy'`: async helpers render
+     * placeholders that are replaced after the template has rendered, and
+     * subexpressions and block conditions see the placeholder, not the value.
+     *
+     * `'native'` (beta): any helper may return a promise, and templates wait for it
+     * wherever its value is used, including subexpressions and block conditions.
+     * Templates return a promise when anything in them is async, and so does block
+     * output, so block helpers must combine and transform it with `joinOutput` and
+     * `mapOutput`. Sets up the instance's own Handlebars environment for good, so it
+     * can't be combined with the `handlebars` option of `express4()`. Decorators other
+     * than inline partials are not supported.
+     */
+    asyncHelpers?: M;
+  }
 
   /** Options for `express3()` / `express4()` on an instance in mode `M`. */
   type Options<M extends AsyncHelpersMode = 'legacy'> = BaseOptions<M> & ModeOptions<M>;
@@ -182,16 +182,17 @@ declare namespace hbs {
   type BlockOutput = string | Promise<string>;
 
   /**
-   * An express-hbs instance. `M` is its `asyncHelpers` mode: `hbs.create<'native'>()`
-   * types an instance for native mode, whose templates may return promises.
+   * An express-hbs instance. `M` is its `asyncHelpers` mode:
+   * `hbs.create({ asyncHelpers: 'native' })` returns an instance typed for native mode,
+   * whose templates may return promises.
    */
   interface ExpressHbs<M extends AsyncHelpersMode = 'legacy'> {
     handlebars: HandlebarsEnvironmentFor<M>;
     SafeString: typeof Handlebars.SafeString;
     Utils: typeof Handlebars.Utils;
 
-    express3(...options: [M] extends ['native'] ? [Options<M>] : [Options<M>?]): Engine;
-    express4(...options: [M] extends ['native'] ? [Options<M>] : [Options<M>?]): Engine;
+    express3(options?: Options<M>): Engine;
+    express4(options?: Options<M>): Engine;
 
     registerHelper(name: string, fn: Handlebars.HelperDelegate): void;
     registerHelper(helpers: Handlebars.HelperDeclareSpec): void;
@@ -274,9 +275,13 @@ declare namespace hbs {
 
     /**
      * Creates an isolated instance with its own cache and Handlebars environment.
-     * Pass `'native'` to type it for `asyncHelpers: 'native'`.
+     * `asyncHelpers` sets its mode, which can't be changed later.
      */
-    create<N extends AsyncHelpersMode = 'legacy'>(): ExpressHbs<N>;
+    create(options?: CreateOptions<'legacy'>): ExpressHbs<'legacy'>;
+    create<N extends AsyncHelpersMode>(
+      options: CreateOptions<N> & { asyncHelpers: N },
+    ): ExpressHbs<N>;
+    create(options?: CreateOptions): ExpressHbs<AsyncHelpersMode>;
   }
 }
 

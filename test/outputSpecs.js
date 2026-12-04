@@ -6,13 +6,7 @@ const H = require('./helpers');
 
 // Run every spec against both async helper engines.
 ['legacy', 'native'].forEach((mode) => {
-  // An instance whose engine uses `mode` unless a test sets asyncHelpers itself.
-  function createHbs() {
-    const hb = hbs.create();
-    const express4 = hb.express4;
-    hb.express3 = hb.express4 = (options) => express4.call(hb, { asyncHelpers: mode, ...options });
-    return hb;
-  }
+  const createHbs = () => hbs.create({ asyncHelpers: mode });
 
   describe(`${mode} engine:`, () => {
     describe('joinOutput and mapOutput', function () {

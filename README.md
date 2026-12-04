@@ -68,7 +68,6 @@ hbs.express4({
   templateOptions: "{Object} options to pass to template()",
   beautify: "{Boolean} whether to pretty print HTML, see github.com/einars/js-beautify .jsbeautifyrc",
   maxAsyncDepth: "{Number} Max nesting depth of async helpers, defaults to 32. 0 or Infinity disables the cap",
-  asyncHelpers: "{String} 'legacy' (default; when left out, an instance keeps its mode) or 'native' (beta), see Native async helpers below",
 
   // override the default compile
   onCompile: function(exhbs, source, filename) {
@@ -111,18 +110,18 @@ Promise helpers infer `context` and `options` without `satisfies`:
 hbs.registerPromiseHelper('lookup', async (context, options) => options.hash.fallback ?? context);
 ```
 
-For [native async helpers](#native-async-helpers-beta), create the instance with
-`hbs.create<'native'>()`. Its compiled templates are typed to return
-`string | Promise<string>`, and `express4()` requires `asyncHelpers: 'native'`:
+An instance created with `hbs.create({ asyncHelpers: 'native' })` (see
+[native async helpers](#native-async-helpers-beta)) is typed for native mode: its
+compiled templates return `string | Promise<string>`:
 
 ```ts
-const engine = hbs.create<'native'>();
-app.engine('hbs', engine.express4({ asyncHelpers: 'native' }));
+const engine = hbs.create({ asyncHelpers: 'native' });
+app.engine('hbs', engine.express4());
 const html = await engine.compile('{{title}}')({ title: 'Hi' });
 ```
 
-Other instances keep the legacy types. If the mode is only known at runtime, use
-`hbs.create<hbs.AsyncHelpersMode>()`.
+Other instances keep the legacy types. If the mode is only known at runtime, the
+instance is typed for both modes, `hbs.ExpressHbs<hbs.AsyncHelpersMode>`.
 
 Helpers registered with `registerHelper` take Handlebars' own types. To use
 `options.signal` in one, annotate `options` as `hbs.HelperOptions`:
@@ -354,19 +353,21 @@ Helpers written with them work with either engine. Both work when destructured:
 
 ### Native async helpers (beta)
 
-Set `asyncHelpers: 'native'` to have templates wait for promises wherever a
-helper's value is used, instead of rendering placeholders and replacing them
-afterwards.
+Create an instance with `hbs.create({ asyncHelpers: 'native' })` to have
+templates wait for promises wherever a helper's value is used, instead of
+rendering placeholders and replacing them afterwards. The mode is set when the
+instance is created and can't be changed; the default instance and
+`hbs.create()` use legacy mode, and `express4()` rejects the `asyncHelpers`
+option.
 
 The native engine is in beta. It is off by default, and its behaviour may still
 change before it leaves beta. Please report any problems you run into.
 
 ```js
-var engine = hbs.create();
+var engine = hbs.create({ asyncHelpers: 'native' });
 
 app.engine('hbs', engine.express4({
   partialsDir: __dirname + '/views/partials',
-  asyncHelpers: 'native',
 }));
 
 engine.registerHelper('post', async function (id) {
@@ -378,13 +379,6 @@ engine.registerHelper('post', async function (id) {
 {{#with (post 1)}}<h1>{{title}}</h1>{{/with}}
 {{#if (post 2)}}...{{/if}}
 ```
-
-Calling `express4()` again without `asyncHelpers` keeps the instance's mode, so
-other options can be changed later.
-
-In TypeScript, create the instance with `hbs.create<'native'>()`. The default
-instance and `hbs.create()` are typed for legacy mode, so passing
-`asyncHelpers: 'native'` to them is a type error.
 
 What changes:
 
@@ -461,10 +455,9 @@ What block helpers need to do differently:
 Limitations:
 
 - Native mode uses the instance's own Handlebars environment, `instance.handlebars`,
-  and sets it up for good. The `handlebars` option is not supported, an instance in
-  native mode cannot be switched back with `asyncHelpers: 'legacy'`, and an
-  environment another instance uses through the `handlebars` option cannot be
-  switched to native mode. Use separate instances (`hbs.create()`) for each mode.
+  and sets it up for good. The `handlebars` option of `express4()` is not
+  supported, and a native instance's environment can't be passed as the
+  `handlebars` option of a legacy instance. Use separate instances for each mode.
 - Decorators other than inline partials (`{{#*inline}}`) are not supported; a
   template that uses one fails to compile.
 - Native mode builds on internals of Handlebars' compiler, so it supports

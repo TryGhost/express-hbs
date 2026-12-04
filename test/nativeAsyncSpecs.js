@@ -26,8 +26,8 @@ describe("asyncHelpers: 'native'", () => {
   const dirname = __dirname + '/views/nativeAsync';
 
   function create() {
-    const hb = hbs.create();
-    hb.express4({ viewsDir: dirname, asyncHelpers: 'native' });
+    const hb = hbs.create({ asyncHelpers: 'native' });
+    hb.express4({ viewsDir: dirname });
     hb.registerHelper('later', (value) => delay(1, value));
     return hb;
   }
@@ -35,7 +35,7 @@ describe("asyncHelpers: 'native'", () => {
   const compile = (hb, source) => hb.handlebars.compile(source);
 
   function render(hb, file, locals, cb) {
-    const engine = hb.express4({ viewsDir: dirname, asyncHelpers: 'native' });
+    const engine = hb.express4({ viewsDir: dirname });
     engine(dirname + '/' + file, H.createLocals('express4', dirname, locals), cb);
   }
 
@@ -45,75 +45,62 @@ describe("asyncHelpers: 'native'", () => {
     });
 
     it("defaults to 'legacy' and rejects unknown values", () => {
-      const hb = hbs.create();
-      hb.express4();
-      assert.equal(hb._options.asyncHelpers, 'legacy');
-      for (const value of ['Native', true, null, 1]) {
+      assert.ok(!asyncCompiler.isInstalled(hbs.handlebars));
+      assert.ok(!asyncCompiler.isInstalled(hbs.create().handlebars));
+      assert.ok(!asyncCompiler.isInstalled(hbs.create({}).handlebars));
+      assert.ok(!asyncCompiler.isInstalled(hbs.create({ asyncHelpers: 'legacy' }).handlebars));
+      assert.ok(asyncCompiler.isInstalled(hbs.create({ asyncHelpers: 'native' }).handlebars));
+      for (const value of ['Native', true, null, 1, '']) {
         assert.throws(
-          () => hbs.create().express4({ asyncHelpers: value }),
+          () => hbs.create({ asyncHelpers: value }),
           /asyncHelpers must be 'legacy' or 'native'/,
         );
       }
     });
 
-    it('refuses Handlebars versions other than 4.7.x, leaving the instance unchanged', () => {
-      const hb = hbs.create();
-      hb.handlebars.VERSION = '4.8.0';
+    it('is set when the instance is created, not in express4()', () => {
+      for (const hb of [hbs, hbs.create(), hbs.create({ asyncHelpers: 'native' })]) {
+        for (const asyncHelpers of ['legacy', 'native']) {
+          assert.throws(
+            () => hb.express4({ asyncHelpers }),
+            /asyncHelpers is set when the instance is created/,
+          );
+        }
+      }
+      // express4() can be called again, e.g. to change the depth cap.
+      const hb = hbs.create({ asyncHelpers: 'native' });
+      assert.equal(asyncCompiler.install(hb.handlebars).maxAsyncDepth, 32);
+      hb.express4({ maxAsyncDepth: 5 });
+      hb.express4({ partialsDir: dirname, maxAsyncDepth: 6 });
+      assert.equal(asyncCompiler.install(hb.handlebars).maxAsyncDepth, 6);
+    });
+
+    it('refuses Handlebars versions other than 4.7.x', () => {
       assert.throws(
-        () => hb.express4({ asyncHelpers: 'native' }),
+        () => asyncCompiler.install({ VERSION: '4.8.0' }),
         /supports Handlebars 4\.7\.x, not 4\.8\.0/,
       );
-      assert.equal(hb._options, undefined);
-      assert.ok(!asyncCompiler.isInstalled(hb.handlebars));
     });
 
     it('refuses the handlebars option', () => {
       const env = Handlebars.create();
+      const hb = hbs.create({ asyncHelpers: 'native' });
       assert.throws(
-        () => hbs.create().express4({ handlebars: env, asyncHelpers: 'native' }),
+        () => hb.express4({ handlebars: env }),
         /handlebars option is not supported with asyncHelpers: 'native'/,
       );
+      assert.equal(hb._options, undefined);
       assert.ok(!asyncCompiler.isInstalled(env));
     });
 
-    it('refuses legacy mode on a Handlebars environment set up for native mode', () => {
-      const hb = hbs.create();
-      hb.express4({ asyncHelpers: 'native' });
-      assert.throws(() => hb.express4({ asyncHelpers: 'legacy' }), /Use a separate instance/);
-      assert.throws(
-        () => hbs.create().express4({ handlebars: hb.handlebars }),
-        /Use a separate instance/,
-      );
-      // A separate instance is unaffected.
-      hbs.create().express4({ asyncHelpers: 'legacy' });
-    });
-
-    it('keeps the mode when express4() is called again without asyncHelpers', () => {
-      const native = hbs.create();
-      native.express4({ asyncHelpers: 'native' });
-      native.express4({ partialsDir: dirname });
-      assert.equal(native._options.asyncHelpers, 'native');
-      assert.ok(asyncCompiler.isInstalled(native.handlebars));
+    it('refuses a native environment as the handlebars option of a legacy instance', () => {
+      const native = hbs.create({ asyncHelpers: 'native' });
       const legacy = hbs.create();
-      legacy.express4();
-      legacy.express4({ partialsDir: dirname });
-      assert.equal(legacy._options.asyncHelpers, 'legacy');
-    });
-
-    it('refuses native mode on a Handlebars environment another instance shares', () => {
-      const a = hbs.create();
-      const b = hbs.create();
-      b.express4({ handlebars: a.handlebars });
-      for (const hb of [a, b]) {
-        assert.throws(() => hb.express4({ asyncHelpers: 'native' }), /Use a separate instance/);
-      }
-      assert.ok(!asyncCompiler.isInstalled(a.handlebars));
-      assert.equal(b._options.asyncHelpers, 'legacy');
-      // An instance can switch its own environment to native mode, and change its cap.
-      const hb = hbs.create();
-      hb.express4();
-      hb.express4({ asyncHelpers: 'native', maxAsyncDepth: 5 });
-      hb.express4({ asyncHelpers: 'native', maxAsyncDepth: 6 });
+      assert.throws(
+        () => legacy.express4({ handlebars: native.handlebars }),
+        /can only be used by the instance that created it/,
+      );
+      assert.equal(legacy._options, undefined);
     });
   });
 
@@ -429,8 +416,8 @@ describe("asyncHelpers: 'native'", () => {
 
   describe('partial depth', () => {
     function setup(maxAsyncDepth) {
-      const hb = hbs.create();
-      hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth });
+      const hb = hbs.create({ asyncHelpers: 'native' });
+      hb.express4({ viewsDir: dirname, maxAsyncDepth });
       // setImmediate rather than a timer: some tests nest it a thousand levels deep.
       hb.registerHelper('afterAwait', async function (options) {
         await new Promise(setImmediate);
@@ -973,7 +960,7 @@ describe("asyncHelpers: 'native'", () => {
     it('shares the signal with templates given @data by helpers that run later', async () => {
       for (const maxAsyncDepth of [0, 8]) {
         const { hb } = setup();
-        hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth });
+        hb.express4({ viewsDir: dirname, maxAsyncDepth });
         const signals = [];
         hb.registerHelper('signal', (options) => {
           signals.push(options.signal);
@@ -1231,8 +1218,8 @@ describe("asyncHelpers: 'native'", () => {
     });
 
     it('stops at maxAsyncDepth', async () => {
-      const hb = hbs.create();
-      hb.express4({ viewsDir: dirname, asyncHelpers: 'native', maxAsyncDepth: 8 });
+      const hb = hbs.create({ asyncHelpers: 'native' });
+      hb.express4({ viewsDir: dirname, maxAsyncDepth: 8 });
       registerKept(hb);
       hb.registerPartial('loop', '{{#kept}}x{{> loop}}{{/kept}}');
       await assert.rejects(Promise.resolve(compile(hb, '{{> loop}}')({})), {

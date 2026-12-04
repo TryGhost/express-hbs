@@ -45,13 +45,7 @@ function requestAll(app, users, cb) {
 
 // Run every spec against both async helper engines.
 ['legacy', 'native'].forEach((mode) => {
-  // An instance whose engine uses `mode` unless a test sets asyncHelpers itself.
-  function createHbs() {
-    const hb = hbs.create();
-    const express4 = hb.express4;
-    hb.express3 = hb.express4 = (options) => express4.call(hb, { asyncHelpers: mode, ...options });
-    return hb;
-  }
+  const createHbs = () => hbs.create({ asyncHelpers: mode });
 
   // The error message a failed render reports. Native mode prefixes errors from async
   // helpers with the template's file name, as both modes do for synchronous errors.
