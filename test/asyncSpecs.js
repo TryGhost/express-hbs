@@ -344,30 +344,39 @@ function requestAll(app, users, cb) {
         });
       });
 
-      it('prefixes an error thrown by several templates with the latest one only', async () => {
-        const cached = new Error('cached failure');
+      it("reports an error thrown by several templates with each one's file name", async () => {
         const failures = [
-          () => {
-            throw cached;
+          (err) => () => {
+            throw err;
           },
         ];
         // Native mode also waits for a rejected promise.
-        if (mode === 'native') failures.push(() => Promise.reject(cached));
+        if (mode === 'native') failures.push((err) => () => Promise.reject(err));
         for (const fail of failures) {
+          const cached = new Error('cached failure');
           const hb = createHbs();
-          hb.registerHelper('legacy', fail);
-          for (const file of ['legacy.hbs', 'legacyAgain.hbs', 'legacy.hbs']) {
-            const err = await new Promise((resolve) => render(hb, file, {}, resolve));
-            assert.equal(err, cached);
-            assert.equal(err.message, `[${file}] cached failure`);
+          hb.registerHelper('legacy', fail(cached));
+          const reported = [];
+          for (const file of ['legacy.hbs', 'legacyAgain.hbs', 'legacy.hbs', 'legacyAgain.hbs']) {
+            reported.push(await new Promise((resolve) => render(hb, file, {}, resolve)));
           }
+          // The first file's error is reported as it is and never changed again; the
+          // other file gets a copy.
+          assert.deepEqual(
+            reported.map((err) => [err === cached, err.message]),
+            [
+              [true, '[legacy.hbs] cached failure'],
+              [false, '[legacyAgain.hbs] cached failure'],
+              [true, '[legacy.hbs] cached failure'],
+              [false, '[legacyAgain.hbs] cached failure'],
+            ],
+          );
+          // A message changed since is the error's own again, and prefixed.
+          cached.message = 'changed';
+          const err = await new Promise((resolve) => render(hb, 'legacyAgain.hbs', {}, resolve));
+          assert.equal(err, cached);
+          assert.equal(err.message, '[legacyAgain.hbs] changed');
         }
-        // A message changed since is kept and prefixed.
-        cached.message = 'changed';
-        const hb = createHbs();
-        hb.registerHelper('legacy', failures[0]);
-        const err = await new Promise((resolve) => render(hb, 'legacy.hbs', {}, resolve));
-        assert.equal(err.message, '[legacy.hbs] changed');
       });
 
       // Why this is a separate method: callback-style async helpers are often `async`

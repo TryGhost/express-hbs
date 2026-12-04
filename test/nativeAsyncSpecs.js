@@ -298,7 +298,9 @@ describe("asyncHelpers: 'native'", () => {
 
     it('reports its own file name to each render that fails with a shared error at once', async () => {
       const hb = create();
-      const shared = new Error('shared failure');
+      class NotFound extends Error {}
+      const shared = new NotFound('shared failure');
+      shared.statusCode = 404;
       // Both renders wait on one promise, so they fail in the same turn.
       let fail;
       const failed = new Promise((resolve, reject) => {
@@ -309,16 +311,24 @@ describe("asyncHelpers: 'native'", () => {
         if (++waiting === 2) setImmediate(fail);
         return failed;
       });
-      // The message each callback sees when it is called.
-      const seen = await Promise.all(
+      const errors = await Promise.all(
         ['contentFor.hbs', 'contentForAgain.hbs'].map(
-          (file) => new Promise((resolve) => render(hb, file, {}, (err) => resolve(err.message))),
+          (file) => new Promise((resolve) => render(hb, file, {}, resolve)),
         ),
       );
-      assert.deepEqual(seen, [
-        '[contentFor.hbs] shared failure',
-        '[contentForAgain.hbs] shared failure',
-      ]);
+      // Checked once both have been reported, as a caller that keeps them would.
+      assert.deepEqual(
+        errors.map((err) => err.message),
+        ['[contentFor.hbs] shared failure', '[contentForAgain.hbs] shared failure'],
+      );
+      // One render reports the error itself, the other a copy.
+      const copy = errors.find((err) => err !== shared);
+      assert.ok(copy && errors.includes(shared));
+      assert.ok(copy instanceof NotFound);
+      assert.ok(require('util').types.isNativeError(copy));
+      assert.equal(copy.statusCode, 404);
+      assert.ok(copy.stack.startsWith(`Error: ${copy.message}\n`));
+      assert.equal(copy.stack.split('\n')[1], shared.stack.split('\n')[1]);
     });
 
     it('prefixes an async string rejection with the file name, as for a sync throw', (done) => {
