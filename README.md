@@ -110,6 +110,31 @@ Promise helpers infer `context` and `options` without `satisfies`:
 hbs.registerPromiseHelper('lookup', async (context, options) => options.hash.fallback ?? context);
 ```
 
+An instance created with `hbs.create({ asyncHelpers: 'native' })` (see
+[native async helpers](#native-async-helpers-beta)) is typed for native mode: its
+compiled templates return `string | Promise<string>`:
+
+```ts
+const engine = hbs.create({ asyncHelpers: 'native' });
+app.engine('hbs', engine.express4());
+const html = await engine.compile('{{title}}')({ title: 'Hi' });
+```
+
+Other instances keep the existing types, for placeholders mode. If the mode is only known at runtime, the
+instance is typed for both modes, `hbs.ExpressHbs<hbs.AsyncHelpersMode>`.
+
+On a native instance, `registerHelper`, `registerAsyncHelper` and
+`registerPromiseHelper` type `options` as `hbs.HelperOptions<'native'>` for the
+common `(context, options)` form, which types `options.fn()` and `options.inverse()`
+as block output that may be pending, and includes `options.signal`. For other forms,
+annotate `options`:
+
+```ts
+engine.registerPromiseHelper('post', (id: string, options: hbs.HelperOptions<'native'>) =>
+  db.posts.find(id, { signal: options.signal }),
+);
+```
+
 ## Syntax
 
 To mark where a layout should insert page content:
@@ -251,7 +276,8 @@ otherwise render forever. A render whose async helpers nest more than
 `maxAsyncDepth` levels deep (default `32`) fails with an error whose `code` is
 `ASYNC_HELPER_DEPTH_EXCEEDED` and that carries `maxAsyncDepth` and `depth`
 properties. The number of async helpers on a page does not count towards the
-cap, only how deeply they nest.
+cap, only how deeply they nest. An async block helper counts as a level whether it
+renders its block before or after its own `await`.
 
 ```js
 app.engine('hbs', hbs.express4({
@@ -283,15 +309,234 @@ in markup
 - `null` and `undefined` render as an empty string.
 - Strings are escaped in `{{ }}` and not in `{{{ }}}`; return `hbs.SafeString`
   to skip escaping.
-- The result is only available as output. Like async helpers, a promise helper
-  returns a placeholder that is replaced after rendering, so subexpressions and
+- With `asyncHelpers: 'placeholders'`, the default, the result is only available as output. Like
+  async helpers, a promise helper returns a placeholder that is replaced after rendering, so subexpressions and
   block conditions such as `{{#if (enabled)}}` or `{{upper (readFile 'a')}}`
   see the placeholder string, not the resolved value. Do that work inside the
-  helper instead.
+  helper instead, or use [native async helpers](#native-async-helpers-beta).
 
 Use `registerAsyncHelper` for callback-style helpers. It does not wait for a
 returned promise, because an `async function (context, cb)` that calls `cb`
 later returns a promise that resolves to `undefined` first.
+
+### Combining block output
+
+Block helpers that combine the output of `options.fn()` should use
+`hbs.joinOutput` instead of string concatenation. A helper that needs block
+output as a string, e.g. to trim it or test whether it is empty, should be a
+promise helper that awaits it:
+
+```js
+hbs.registerHelper('repeat', function (times, options) {
+  var parts = [];
+  for (var i = 0; i < times; i++) {
+    parts.push(options.fn(this));
+  }
+  return hbs.joinOutput(parts); // instead of parts.join('') or +=
+});
+
+hbs.registerPromiseHelper('trimmed', async function (options) {
+  return (await options.fn(this)).trim(); // instead of options.fn(this).trim()
+});
+```
+
+`joinOutput(parts)` joins block output, strings, and `SafeString`s; `null` and
+`undefined` render as an empty string. By default block output is always a
+string, so it behaves exactly like the concatenation it replaces. With
+[native async helpers](#native-async-helpers-beta), block output that contains
+async helpers is pending, and `joinOutput` then returns pending output for the
+joined result. Only block output is waited for: another promise passed to it is
+converted to a string straight away. `joinOutput` works when destructured:
+`const { joinOutput } = hbs;`.
+
+Helpers that combine block output with `joinOutput` work the same with either
+engine. Awaiting block output works in both modes too, but only native mode gives
+the block's final text. In placeholders mode the block's async helpers are still
+placeholders when it is awaited, and are filled in after the template has
+rendered. So a helper can trim or wrap such output in either mode, but only one
+that runs in native mode sees those helpers' values: a block whose only content is
+an async helper that renders nothing isn't empty in placeholders mode.
+
+### Choosing an async helper engine
+
+express-hbs has two engines for async helpers, chosen per instance with
+`hbs.create({ asyncHelpers })`. Placeholders mode stays the default and stays
+supported, but it is frozen: it gets bug and security fixes, and new async helper
+features go into native mode.
+
+- **`'placeholders'`** (the default): an async helper renders a placeholder
+  straight away, and once the template has rendered the placeholders are replaced
+  with the helpers' results. Async values are only available as output.
+- **`'native'`** (beta): templates wait for a helper's promise wherever its value
+  is used, including subexpressions and block conditions. See
+  [native async helpers](#native-async-helpers-beta).
+
+Placeholders mode suits apps with few async helpers whose results are only
+output. Pages with no async helpers render somewhat faster than in native mode,
+decorators work, the `handlebars` option can supply another Handlebars build, and
+block output is always a string, so existing block helpers keep working
+unchanged.
+
+Native mode suits templates that use async values in conditions,
+subexpressions or nested async helpers, and pages with many async helpers: they
+run concurrently, and there are no placeholders to replace afterwards, so
+async-heavy pages render much faster and make less garbage. Block helpers combine
+block output with `joinOutput`, and await it in promise helpers, which work in both
+modes.
+
+### Native async helpers (beta)
+
+Create an instance with `hbs.create({ asyncHelpers: 'native' })` to have
+templates wait for promises wherever a helper's value is used, instead of
+rendering placeholders and replacing them afterwards. The mode is set when the
+instance is created and can't be changed; the default instance and
+`hbs.create()` use placeholders mode, and `express4()` rejects the `asyncHelpers`
+option.
+
+The native engine is in beta. It is off by default, and its behaviour may still
+change before it leaves beta. Please report any problems you run into.
+
+```js
+var engine = hbs.create({ asyncHelpers: 'native' });
+
+app.engine('hbs', engine.express4({
+  partialsDir: __dirname + '/views/partials',
+}));
+
+engine.registerPromiseHelper('post', async function (id) {
+  return db.posts.find(id);
+});
+```
+
+```
+{{#with (post 1)}}<h1>{{title}}</h1>{{/with}}
+{{#if (post 2)}}...{{/if}}
+```
+
+What changes:
+
+- Helpers that return promises are registered with `registerPromiseHelper`, or
+  `registerAsyncHelper` for callback helpers, as in placeholders mode. Helpers
+  registered with `registerHelper`, and the built-in ones, are sync helpers, called
+  exactly as stock Handlebars calls them, with the `@data` frame itself. A sync
+  helper may return block output that is pending, but if it returns a promise the
+  render fails with an error that names the helper. To pass an async helper
+  in a template's runtime options (`{ helpers }`), use the function registered
+  with `registerPromiseHelper`, from `instance.handlebars.helpers`.
+- Subexpressions, block conditions, hash values and partial contexts see the
+  resolved value, so `{{#if (enabled)}}` and `{{upper (readFile 'a')}}` work.
+- Async helpers run concurrently: a helper starts as soon as its arguments are
+  ready, without waiting for the helpers before it.
+- When a render fails, work in it that has not started yet does not start:
+  helpers waiting for their arguments, blocks that async helpers render later,
+  and partials waiting for their name or context. Async helpers get the render's
+  `AbortSignal` as `options.signal`. It aborts, with the error as its `reason`,
+  when the render fails, so a helper can cancel work it has started:
+
+  ```js
+  engine.registerPromiseHelper('post', async function (id, options) {
+    return db.posts.find(id, { signal: options.signal });
+  });
+  ```
+
+  A block helper that catches an error from its block, and renders something
+  else, does not fail the render, so the signal is not aborted. Partials share
+  the render's signal. A template a helper renders with `@data` is part of the
+  render while the helper runs. An async helper's template is also part of it
+  after the helper's `await`, if it passes its `options.data` (`{ data:
+  options.data }`) and the render is still running. Any other template a helper
+  renders, or one rendered with `@data` from a render that has finished, is a
+  separate render with its own signal.
+- A template with no async helpers renders synchronously; the compiled template
+  returns a string. When something is async it returns a promise. This also
+  applies to templates compiled with `hbs.handlebars.compile`.
+- Partials wait for a promised name, context or hash value.
+- A function partial (`hbs.handlebars.registerPartial(name, fn)`) must return its
+  output: a string, or a template's output. One that returns a promise fails the
+  render, since it would only get a copy of `@data` once it had returned, too late
+  to keep it from seeing a loop's later items. Put async work in an async helper.
+- Only values from helpers are waited for. A value in the template's context that
+  has a `then` method, such as a promise, renders as it would with stock
+  Handlebars. Resolve promises before rendering, or return them from a helper.
+- `maxAsyncDepth` works as before: every async helper counts as a level, as in
+  placeholders mode. An async helper past the cap fails the render without being
+  called.
+- A partial that includes itself overflows the stack, as with stock Handlebars.
+  Native templates use more stack per nested partial, so this happens sooner:
+  at a few hundred levels with Node's default stack size, against roughly twice
+  that for stock Handlebars.
+  When it includes itself through async helpers or a promised partial name or
+  context, the stack never overflows, so the render fails once partials are nested
+  more than 1024 levels deep, with an error whose `code` is
+  `PARTIAL_DEPTH_EXCEEDED`.
+- An async helper gets its own copy of the `@data` frame (and the frames it was
+  created from, `options.data._parent`), taken when it is called, and its blocks
+  render with that copy, before and after an `await`, unless the helper passes them
+  a frame of its own. So an async helper and its blocks keep their item's `@index`,
+  `@key` and `@first` after an `await`, also inside `each` and other helpers that
+  reuse one frame for every item. What an async helper writes to `options.data`
+  is seen by its blocks, but not by the rest of the template. Only plain objects
+  are copied: `@data` the app passes in that is something else, such as a class
+  instance with its own `root` (Handlebars wraps other `@data` in a plain frame),
+  is shared as it is. Such a frame doesn't record the helper call either, so a
+  template a helper renders with it after its `await` is a separate render.
+- A layout starts rendering straight away, without waiting for the page's async
+  helpers: the page's output is filled into `{{{body}}}` once it is ready, so the
+  async helpers of the page and its layouts run concurrently. The layout sees what
+  `{{#contentFor}}` set while the page rendered up to its async helpers; a
+  `{{#contentFor}}` block inside an async helper's block is not seen by the
+  layout, as in placeholders mode. `body` is pending output while the page is
+  still rendering, so a helper that reads it should treat it as block output. The
+  page and its layouts are one render: they share one `options.signal`, and when
+  one of them fails, work still pending in the others stops.
+
+What block helpers need to do differently:
+
+- Block output that contains async helpers is pending output: a thenable, so it
+  can be awaited and has `then`, `catch` and `finally`, but it is not a `Promise`
+  (`instanceof Promise` is false). It is resolved once something waits for it,
+  which keeps the cost of async helpers low. A block helper that
+  returns `options.fn(this)` or `options.inverse(this)` unchanged needs no
+  changes, and neither does one that wraps it: `new hbs.SafeString(options.fn(this))`.
+- A block helper that builds a string from block output must use
+  [`joinOutput`](#combining-block-output), or be a promise helper that awaits
+  `options.fn()`. Concatenating pending output
+  fails the render with an error that says so, and calling a string method on
+  it fails the render with a `TypeError`. Neither happens when the block contains no async
+  helpers, so test block helpers with an async helper inside their block.
+- For the same reason, don't test block output directly: pending output is always
+  truthy and never equal to a string, so `out ? a : b` or `out === ''` gives the
+  wrong answer without an error. Await it in a promise helper.
+- A block helper registered with `registerAsyncHelper` calls `options.fn()` in
+  its own callback, outside the render. If that code throws, the exception is
+  uncaught rather than failing the render. Prefer promise helpers for block
+  helpers that render their block later.
+- A sync helper (`registerHelper`) renders its blocks while it runs, as with
+  stock Handlebars: nothing it does after returning is part of the render. A
+  block helper that renders its blocks later, e.g. after an `await`, must be a
+  promise helper, which gets its copy of `@data` before it runs (see above).
+
+Limitations:
+
+- Native mode uses the instance's own Handlebars environment, `instance.handlebars`,
+  and sets it up for good. The `handlebars` option of `express4()` is not
+  supported, and a native instance's environment can't be passed as the
+  `handlebars` option of a placeholders instance. Use separate instances for each mode.
+- Decorators other than inline partials (`{{#*inline}}`) are not supported; a
+  template that uses one fails to compile.
+- Native mode builds on internals of Handlebars' compiler, so it supports
+  Handlebars 4.7.x only, and express-hbs depends on Handlebars `~4.7.10`.
+- Templates must be compiled with native mode installed. A template precompiled by
+  stock Handlebars renders `[object Promise]` where an async helper's value goes.
+- Helpers are code you write, so native mode leaves their correctness to you:
+  an async helper that shares state with other helpers, or keeps objects it was
+  given and changes them after an `await`, can see or make changes in a different
+  order than the template suggests. What templates can do is limited the same way
+  whatever the helpers do: `maxAsyncDepth` and the partial depth limit hold, and
+  every render keeps its own helpers, partials and signal.
+- Async helpers run concurrently, so side effects can happen in a different order
+  than in the template. For example, `{{#contentFor}}` blocks inside async block
+  helpers are added in the order they render, not the order they appear in.
 
 
 ## i18n support
