@@ -58,6 +58,13 @@ describe("asyncHelpers: 'native'", () => {
       }
     });
 
+    it('refuses options that are not an object, e.g. a mode string', () => {
+      assert.ok(!asyncCompiler.isInstalled(hbs.create(null).handlebars));
+      for (const value of ['native', 'legacy', true, 1]) {
+        assert.throws(() => hbs.create(value), /create\(\) takes an options object/);
+      }
+    });
+
     it('is set when the instance is created, not in express4()', () => {
       for (const hb of [hbs, hbs.create(), hbs.create({ asyncHelpers: 'native' })]) {
         for (const asyncHelpers of ['legacy', 'native']) {

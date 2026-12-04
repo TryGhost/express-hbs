@@ -329,6 +329,47 @@ function requestAll(app, users, cb) {
         });
       });
 
+      [undefined, null, 0, ''].forEach((value) => {
+        it(`fails the render when a helper throws ${JSON.stringify(value) ?? 'undefined'}`, (done) => {
+          const hb = createHbs();
+          hb.registerHelper('legacy', () => {
+            throw value;
+          });
+          render(hb, 'legacy.hbs', {}, (err, html) => {
+            assert.ok(err instanceof Error);
+            assert.equal(err.message, `[legacy.hbs] Template render failed with ${String(value)}`);
+            assert.equal(html, undefined);
+            done();
+          });
+        });
+      });
+
+      it('prefixes an error thrown by several templates with the latest one only', async () => {
+        const cached = new Error('cached failure');
+        const failures = [
+          () => {
+            throw cached;
+          },
+        ];
+        // Native mode also waits for a rejected promise.
+        if (mode === 'native') failures.push(() => Promise.reject(cached));
+        for (const fail of failures) {
+          const hb = createHbs();
+          hb.registerHelper('legacy', fail);
+          for (const file of ['legacy.hbs', 'legacyAgain.hbs', 'legacy.hbs']) {
+            const err = await new Promise((resolve) => render(hb, file, {}, resolve));
+            assert.equal(err, cached);
+            assert.equal(err.message, `[${file}] cached failure`);
+          }
+        }
+        // A message changed since is kept and prefixed.
+        cached.message = 'changed';
+        const hb = createHbs();
+        hb.registerHelper('legacy', failures[0]);
+        const err = await new Promise((resolve) => render(hb, 'legacy.hbs', {}, resolve));
+        assert.equal(err.message, '[legacy.hbs] changed');
+      });
+
       // Why this is a separate method: callback-style async helpers are often `async`
       // functions whose returned promise settles (to undefined) before `cb` is called.
       // registerAsyncHelper must keep ignoring that promise or those helpers would
