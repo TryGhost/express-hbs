@@ -267,6 +267,41 @@ describe("asyncHelpers: 'native'", () => {
       });
     });
 
+    // Errors whose message can't be changed: an AbortSignal's reason and a frozen error.
+    [
+      ['a DOMException', () => new DOMException('timed out', 'TimeoutError'), 'timed out'],
+      ['a frozen error', () => Object.freeze(new Error('frozen')), 'frozen'],
+    ].forEach(([what, makeError, message]) => {
+      it(`reports ${what} that a helper rejects or throws with as it is`, async () => {
+        for (const fail of [
+          (err) => Promise.reject(err),
+          (err) => {
+            throw err;
+          },
+        ]) {
+          const hb = create();
+          const err = makeError();
+          hb.registerHelper('fail', () => fail(err));
+          const reported = await new Promise((resolve) =>
+            render(hb, 'contentFor.hbs', {}, resolve),
+          );
+          assert.equal(reported, err);
+          assert.equal(reported.message, message);
+        }
+      });
+    });
+
+    it('prefixes an error that a helper rejects with on every render once', async () => {
+      const hb = create();
+      const cached = Promise.reject(new Error('cached failure'));
+      cached.catch(() => {});
+      hb.registerHelper('fail', () => cached);
+      for (let i = 0; i < 3; i++) {
+        const err = await new Promise((resolve) => render(hb, 'contentFor.hbs', {}, resolve));
+        assert.equal(err.message, '[contentFor.hbs] cached failure');
+      }
+    });
+
     it('prefixes an async string rejection with the file name, as for a sync throw', (done) => {
       const hb = create();
       hb.registerHelper('fail', () => Promise.reject('content failed'));
