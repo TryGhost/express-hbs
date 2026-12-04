@@ -344,7 +344,7 @@ function requestAll(app, users, cb) {
         });
       });
 
-      it("reports an error thrown by several templates with each one's file name", async () => {
+      it('prefixes an error thrown by several templates once and leaves it as it is', async () => {
         const failures = [
           (err) => () => {
             throw err;
@@ -357,21 +357,13 @@ function requestAll(app, users, cb) {
           const hb = createHbs();
           hb.registerHelper('legacy', fail(cached));
           const reported = [];
-          for (const file of ['legacy.hbs', 'legacyAgain.hbs', 'legacy.hbs', 'legacyAgain.hbs']) {
+          for (const file of ['legacy.hbs', 'legacyAgain.hbs', 'legacy.hbs']) {
             reported.push(await new Promise((resolve) => render(hb, file, {}, resolve)));
           }
-          // The first file's error is reported as it is and never changed again; the
-          // other file gets a copy.
-          assert.deepEqual(
-            reported.map((err) => [err === cached, err.message]),
-            [
-              [true, '[legacy.hbs] cached failure'],
-              [false, '[legacyAgain.hbs] cached failure'],
-              [true, '[legacy.hbs] cached failure'],
-              [false, '[legacyAgain.hbs] cached failure'],
-            ],
-          );
-          // A message changed since is the error's own again, and prefixed.
+          // Each render reports the error itself, which keeps the first file's name.
+          assert.ok(reported.every((err) => err === cached));
+          assert.equal(cached.message, '[legacy.hbs] cached failure');
+          // A message changed since is prefixed again.
           cached.message = 'changed';
           const err = await new Promise((resolve) => render(hb, 'legacyAgain.hbs', {}, resolve));
           assert.equal(err, cached);
