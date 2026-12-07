@@ -190,7 +190,7 @@ importers:
   .:
     dependencies:
       handlebars:
-        specifier: ^4.7.10
+        specifier: ~4.7.10
         version: 4.7.10
       lodash:
         specifier: ^4.18.1
