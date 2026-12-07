@@ -7,6 +7,8 @@ minimumReleaseAgeExclude:
 
 # glob 13 and minimatch 10 have no patched release; these parents (mocha, nyc,
 # test-exclude, js-beautify, editorconfig) only use APIs the patched majors keep.
+# The minimatch selector is a range so it also lifts 11.x releases below the
+# patched 11.0.10.
 overrides:
   'glob@13': 14.0.6
-  'minimatch@10': 11.0.8
+  'minimatch@>=10 <11.0.10': 11.0.10
