@@ -5,6 +5,7 @@
   "sortPackageJson": false,
   "ignorePatterns": [
     "**/node_modules/**",
+    ".handlebars-spec/**",
     "**/coverage/**",
     "pnpm-lock.yaml",
     "**/*.json",
