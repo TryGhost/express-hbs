@@ -200,8 +200,8 @@ importers:
         version: 3.6.0
     devDependencies:
       '@tryghost/pro-ship':
-        specifier: 2.0.4
-        version: 2.0.4
+        specifier: 2.0.5
+        version: 2.0.5
       '@types/express':
         specifier: 5.0.6
         version: 5.0.6
@@ -666,8 +666,8 @@ packages:
   '@paralleldrive/cuid2@2.3.1':
     resolution: {integrity: sha512-XO7cAxhnTZl0Yggq6jOgjiOHhbgcO4NqFqwSmQpjK3b6TEE6Uj/jfSk6wzYyemh3+I0sHirKSetjQwn5cZktFw==}
 
-  '@tryghost/pro-ship@2.0.4':
-    resolution: {integrity: sha512-tt6vcmI1m9ZyjhQ23FHDgQ6TmVzLqIWlw7PQ9nmOdce4iaW3RcxXZVIFnj90PvpmZdxX2j5Xl9KoMBOkqXwTxg==}
+  '@tryghost/pro-ship@2.0.5':
+    resolution: {integrity: sha512-3WeoGv5LIX0bfcFehm0ouarvAWD1TubWqlc14DgR0Jvsl7HjPDDo6ry6PZpKRqzbwAPFPrwAv3Mw/UgA4CKqbw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
 
@@ -2339,7 +2339,7 @@ snapshots:
     dependencies:
       '@noble/hashes': 1.8.0
 
-  '@tryghost/pro-ship@2.0.4':
+  '@tryghost/pro-ship@2.0.5':
     dependencies:
       '@tryghost/root-utils': 2.4.0
       semver: 7.8.6
