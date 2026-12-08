@@ -41,7 +41,7 @@
   "author": "Mario Gutierrez <mario@barc.com>",
   "license": "MIT",
   "devDependencies": {
-    "@tryghost/pro-ship": "2.0.4",
+    "@tryghost/pro-ship": "2.0.5",
     "@types/express": "5.0.6",
     "@types/node": "26.6.11",
     "cookie-parser": "1.4.7",
