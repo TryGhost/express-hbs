@@ -11,4 +11,4 @@ minimumReleaseAgeExclude:
 # patched 11.0.10.
 overrides:
   'glob@13': 14.0.6
-  'minimatch@>=10 <11.0.10': 11.0.10
+  'minimatch@>=10 <11.0.10': 11.0.12
