@@ -43,9 +43,13 @@ function requestAll(app, users, cb) {
   }, 100);
 }
 
-// Run every spec against each async helper engine.
-['placeholders'].forEach((mode) => {
-  const createHbs = () => hbs.create();
+// Run every spec against both async helper engines.
+['placeholders', 'native'].forEach((mode) => {
+  const createHbs = () => hbs.create({ asyncHelpers: mode });
+
+  // The error message a failed render reports. Native mode prefixes errors from async
+  // helpers with the template's file name, as both modes do for synchronous errors.
+  const asyncError = (file, message) => (mode === 'native' ? `[${file}] ${message}` : message);
 
   describe(`${mode} engine:`, () => {
     describe('async', () => {
@@ -237,7 +241,7 @@ function requestAll(app, users, cb) {
           throw new Error('rejected');
         });
         render(hb, 'error.hbs', {}, (err, html) => {
-          assert.equal(err && err.message, 'rejected');
+          assert.equal(err && err.message, asyncError('error.hbs', 'rejected'));
           assert.equal(html, undefined);
           done();
         });
@@ -254,7 +258,10 @@ function requestAll(app, users, cb) {
           });
           render(hb, 'error.hbs', {}, (err, html) => {
             assert.ok(err instanceof Error);
-            assert.equal(err.message, 'Async helper failed with ' + String(reason));
+            assert.equal(
+              err.message,
+              asyncError('error.hbs', 'Async helper failed with ' + String(reason)),
+            );
             assert.equal(html, undefined);
             done();
           });
@@ -270,37 +277,45 @@ function requestAll(app, users, cb) {
           throw new Error('thrown');
         });
         render(hb, 'error.hbs', {}, (err) => {
-          assert.equal(err && err.message, 'thrown');
+          assert.equal(err && err.message, asyncError('error.hbs', 'thrown'));
           done();
         });
       });
 
-      // Handlebars evaluates subexpressions and block conditions synchronously, so they
-      // see the (truthy) placeholder id, never the resolved value. Output only.
-      it('does not resolve before subexpressions or block conditions see the value', (done) => {
-        const hb = createHbs();
-        hb.registerPromiseHelper('enabled', async () => {
-          return false;
-        });
-        hb.registerHelper('kind', (value) => {
-          return typeof value;
-        });
-        render(hb, 'subexpression.hbs', {}, (err, html) => {
-          if (err) return done(err);
-          assert.equal(html, 'yes|string');
-          done();
-        });
-      });
+      // The placeholders engine evaluates subexpressions and block conditions before async
+      // helpers resolve, so they see the (truthy) placeholder id. The native engine
+      // waits for the value.
+      it(
+        mode === 'placeholders'
+          ? 'does not resolve before subexpressions or block conditions see the value'
+          : 'resolves the value before subexpressions or block conditions see it',
+        (done) => {
+          const hb = createHbs();
+          hb.registerPromiseHelper('enabled', async () => {
+            return false;
+          });
+          hb.registerHelper('kind', (value) => {
+            return typeof value;
+          });
+          render(hb, 'subexpression.hbs', {}, (err, html) => {
+            if (err) return done(err);
+            assert.equal(html, mode === 'placeholders' ? 'yes|string' : 'no|boolean');
+            done();
+          });
+        },
+      );
 
-      it('throws when no resolver cache is available', () => {
-        const hb = createHbs();
-        hb.registerPromiseHelper('later', () => {
-          return 'x';
+      if (mode === 'placeholders') {
+        it('throws when no resolver cache is available', () => {
+          const hb = createHbs();
+          hb.registerPromiseHelper('later', () => {
+            return 'x';
+          });
+          assert.throws(() => {
+            hb.handlebars.compile('{{later}}')({});
+          }, /Could not find resolver cache in async helper later/);
         });
-        assert.throws(() => {
-          hb.handlebars.compile('{{later}}')({});
-        }, /Could not find resolver cache in async helper later/);
-      });
+      }
 
       it('fails the render when a callback helper throws a falsy value', (done) => {
         const hb = createHbs();
@@ -309,9 +324,56 @@ function requestAll(app, users, cb) {
         });
         render(hb, 'legacy.hbs', {}, (err) => {
           assert.ok(err instanceof Error);
-          assert.equal(err.message, 'Async helper failed with undefined');
+          assert.equal(err.message, asyncError('legacy.hbs', 'Async helper failed with undefined'));
           done();
         });
+      });
+
+      [undefined, null, 0, ''].forEach((value) => {
+        it(`fails the render when a helper throws ${JSON.stringify(value) ?? 'undefined'}`, (done) => {
+          const hb = createHbs();
+          hb.registerHelper('legacy', () => {
+            throw value;
+          });
+          render(hb, 'legacy.hbs', {}, (err, html) => {
+            assert.ok(err instanceof Error);
+            assert.equal(err.message, `[legacy.hbs] Template render failed with ${String(value)}`);
+            assert.equal(html, undefined);
+            done();
+          });
+        });
+      });
+
+      it('prefixes an error thrown by several templates once and leaves it as it is', async () => {
+        const failures = [
+          [
+            'registerHelper',
+            (err) => () => {
+              throw err;
+            },
+          ],
+        ];
+        // Native mode also waits for a rejected promise.
+        if (mode === 'native') {
+          failures.push(['registerPromiseHelper', (err) => () => Promise.reject(err)]);
+        }
+        for (const [register, fail] of failures) {
+          const cached = new Error('cached failure');
+          const hb = createHbs();
+          hb[register]('legacy', fail(cached));
+          const reported = [];
+          for (const file of ['legacy.hbs', 'legacyAgain.hbs', 'legacy.hbs']) {
+            reported.push(await new Promise((resolve) => render(hb, file, {}, resolve)));
+          }
+          // Each render reports the error itself, which keeps the first file's name.
+          assert.ok(reported.every((err) => err === cached));
+          assert.equal(cached.message, '[legacy.hbs] cached failure');
+          // A message changed since is prefixed again.
+          cached.message = 'changed';
+          const err = await new Promise((resolve) => render(hb, 'legacyAgain.hbs', {}, resolve));
+          assert.equal(err, cached);
+          assert.equal(err.message, '[legacyAgain.hbs] changed');
+        }
       });
 
       // Why this is a separate method: callback-style async helpers are often `async`
@@ -404,6 +466,7 @@ function requestAll(app, users, cb) {
       }
 
       // Mocha fails the run on unhandled rejections; take them over while a test checks for them.
+      let restoreUnhandled = null;
       function captureUnhandled() {
         const unhandled = [];
         function onUnhandled(reason) {
@@ -412,16 +475,24 @@ function requestAll(app, users, cb) {
         const mochaListeners = process.listeners('unhandledRejection');
         process.removeAllListeners('unhandledRejection');
         process.on('unhandledRejection', onUnhandled);
-        return {
-          unhandled: unhandled,
-          restore: () => {
-            process.removeListener('unhandledRejection', onUnhandled);
-            mochaListeners.forEach((listener) => {
-              process.on('unhandledRejection', listener);
-            });
-          },
+        // Restores only this capture, once: a late call from a test that already timed
+        // out must not undo a later test's capture.
+        let restored = false;
+        const restore = () => {
+          if (restored) return;
+          restored = true;
+          if (restoreUnhandled === restore) restoreUnhandled = null;
+          process.removeListener('unhandledRejection', onUnhandled);
+          mochaListeners.forEach((listener) => {
+            process.on('unhandledRejection', listener);
+          });
         };
+        restoreUnhandled = restore;
+        return { unhandled, restore };
       }
+
+      // Also restores Mocha's listeners when a test times out before restoring them.
+      afterEach(() => restoreUnhandled && restoreUnhandled());
 
       function chain(depth) {
         let node = null;
@@ -593,7 +664,7 @@ function requestAll(app, users, cb) {
                 capture.restore();
                 try {
                   assert.ok(err);
-                  assert.equal(err.message, 'inner failure');
+                  assert.equal(err.message, asyncError('boomSlow.hbs', 'inner failure'));
                   assert.deepEqual(capture.unhandled, []);
                 } catch (e) {
                   return done(e);
