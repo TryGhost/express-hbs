@@ -1,8 +1,8 @@
 'use strict';
 
 const assert = require('assert');
-const generateId = require('../lib/generate-id');
-const resolver = require('../lib/resolver');
+const generateId = require('../lib/placeholders/generate-id');
+const resolver = require('../lib/placeholders/resolver');
 
 describe('resolver', () => {
   it('detects an unresolved helper at the start of rendered output', () => {
