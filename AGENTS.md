@@ -37,5 +37,7 @@ thresholds in `package.json`.
   itself is being changed.
 - Add or update tests for layout resolution, partial loading, async helpers,
   template options, and caching changes.
-- `test/asyncSpecs.js` runs every spec once per async helper engine. Add async
-  helper specs there so every engine stays covered.
+- `test/asyncSpecs.js` and `test/outputSpecs.js` run every spec against both
+  `asyncHelpers` engines (`'placeholders'` and `'native'`). Add async helper specs
+  there so both engines stay covered; put native-only behavior in
+  `test/nativeAsyncSpecs.js`.

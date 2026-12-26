@@ -104,7 +104,7 @@ function create(hbs, env) {
           options.data.page = pages[i];
           result.push(options.fn.call(this, pages[i], options));
         }
-        resultcb(result.join(''));
+        resultcb(hbs.joinOutput(result));
       },
       getRandomNumber(100, 900),
     );
@@ -119,7 +119,7 @@ function create(hbs, env) {
             result.push(options.fn(comments[i]));
           }
         }
-        resultcb(result.join(''));
+        resultcb(hbs.joinOutput(result));
       },
       getRandomNumber(100, 300),
     );
