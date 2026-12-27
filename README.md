@@ -143,11 +143,14 @@ There are three ways to use a layout, listed in precedence order:
         Else
             LAYOUT from path.resolve(dirname(template), LAYOUT)
 
+    The `extname` extension is added when LAYOUT has none. However a layout is
+    specified, any other extension fails the render.
+
 2.  As an option to render
 
     ⚠️ Passing user-controlled data into the `layout` option can read arbitrary
-    files unless `restrictLayoutsTo` confines layout resolution to a safe
-    directory. Do not call `res.render('index', req.query)` or similar without
+    files with the `extname` extension unless `restrictLayoutsTo` confines
+    layout resolution to a safe directory. Do not call `res.render('index', req.query)` or similar without
     setting `restrictLayoutsTo`.
 
     ```js
