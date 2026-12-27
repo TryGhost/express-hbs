@@ -55,8 +55,8 @@ declare namespace hbs {
     /**
      * Layout to render with, or a falsy value to render without any layout.
      *
-     * Passing user-controlled data here can read arbitrary files unless
-     * `restrictLayoutsTo` is set.
+     * Passing user-controlled data here can read arbitrary files with the
+     * `extname` extension unless `restrictLayoutsTo` is set.
      */
     layout?: string | null | false | 0;
     [key: string]: any;
